@@ -6,24 +6,28 @@ import { Button, TextField, Checkbox } from "@mui/material";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
-import { api } from "@/lib/api";
+
 import { useStore } from "@/stores/useStore";
 import { translations } from "@/lib/utils";
 import Link from "next/link";
 import { Check, AccessTime, CalendarMonth } from "@mui/icons-material";
 import { formatDuration } from "@/lib/utils";
 import Image from "next/image";
-import type { ServiceCategory as ApiServiceCategory } from "@/types";
+
 
 interface BookingData {
-  serviceCategories: ApiServiceCategory[];
-  date: string;
-  time: string;
-  totalDuration: number;
-  name: string;
-  phone: string;
-  email: string;
-  notes: string;
+  user_id: string;
+  booking_group_id: string | null;
+  details: Array<{
+    category_id: string;
+    slot_id: string;
+  }>;
+  customer_info: {
+    name: string;
+    phone: string;
+    email?: string;
+    notes?: string;
+  };
 }
 
 export default function BookingPage() {
@@ -132,7 +136,21 @@ export default function BookingPage() {
 
   // Create booking mutation
   const createBookingMutation = useMutation({
-    mutationFn: (bookingData: BookingData) => api.createBooking(bookingData),
+    mutationFn: async (bookingData: BookingData) => {
+      const response = await fetch('/api/booking/create', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(bookingData),
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to create booking');
+      }
+      
+      return response.json();
+    },
     onSuccess: () => {
       setBookingSuccess(true);
       resetBooking();
@@ -147,18 +165,34 @@ export default function BookingPage() {
       return;
     }
 
-    createBookingMutation.mutate({
-      serviceCategories: selectedCategories.map(
-        (categoryId) =>
-          serviceCategories.find(
-            (c) => c.id === categoryId
-          ) as unknown as ApiServiceCategory
-      ),
-      date: selectedDate.toISOString().split("T")[0],
-      time: selectedTime,
-      totalDuration,
-      ...bookingDetails,
-    });
+    // Generate slot_id based on date and time
+    const slotId = generateSlotId(selectedDate, selectedTime);
+    
+    // Prepare booking data for stored procedure
+    const bookingData: BookingData = {
+      user_id: "anonymous", // You might want to get this from auth context
+      booking_group_id: null,
+      details: selectedCategories.map(categoryId => ({
+        category_id: categoryId,
+        slot_id: slotId
+      })),
+      customer_info: {
+        name: bookingDetails.name,
+        phone: bookingDetails.phone,
+        email: bookingDetails.email,
+        notes: bookingDetails.notes
+      }
+    };
+
+    createBookingMutation.mutate(bookingData);
+  };
+
+  // Generate slot_id from date and time
+  const generateSlotId = (date: Date, time: string): string => {
+    // This is a simplified version - you'll need to implement proper slot mapping
+    const dateStr = date.toISOString().split('T')[0];
+    const timeStr = time.replace(':', '');
+    return `${dateStr}-${timeStr}`;
   };
 
   // Toggle category selection

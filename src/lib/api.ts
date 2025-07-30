@@ -2,9 +2,9 @@ import { QueryClient } from "@tanstack/react-query";
 import { testimonials } from "@/data/testimonials";
 import { team } from "@/data/team";
 import { gallery } from "@/data/gallery";
+import { supabase } from "./supabaseClient";
 import type {
   ServiceCategory,
-  Appointment,
   Message,
   LegacyChatSession,
 } from "@/types";
@@ -48,20 +48,37 @@ export const api = {
     return gallery.filter((item) => item.category === category);
   },
 
-  // Bookings
-  createBooking: async (
-    booking: Omit<Appointment, "id" | "created_at" | "updated_at">
-  ): Promise<Appointment> => {
-    // Simulate API delay
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-
-    // Generate a fake ID and return the booking with timestamps
-    return {
-      ...booking,
-      id: Math.random().toString(36).substring(2, 11),
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+  // Bookings - Call stored procedure
+  createBooking: async (bookingData: {
+    user_id: string;
+    booking_group_id: string | null;
+    details: Array<{
+      category_id: string;
+      slot_id: string;
+    }>;
+    customer_info: {
+      name: string;
+      phone: string;
+      email?: string;
+      notes?: string;
     };
+  }): Promise<{ appointment_id: string }> => {
+    try {
+      const { data, error } = await supabase.rpc('create_appointment_fixed', {
+        p_user_id: bookingData.user_id,
+        p_booking_group_id: bookingData.booking_group_id,
+        p_details: bookingData.details
+      });
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      return { appointment_id: data };
+    } catch (error) {
+      console.error('Error creating booking:', error);
+      throw error;
+    }
   },
 
   // Chat API functions
