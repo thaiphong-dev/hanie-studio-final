@@ -9,6 +9,7 @@ import ServiceCard from "@/components/service-card";
 import { useCategory } from "@/hooks/useCategory";
 import { useService } from "@/hooks/useServices";
 import { Button } from "@/components/common/button";
+import { Service, Category } from "@/types";
 
 export default function ServicesPage() {
   const searchParams = useSearchParams();
@@ -27,18 +28,43 @@ export default function ServicesPage() {
     console.log({
       categories,
       services,
+      selectedCategory,
     });
-  }, [categories, services]);
+  }, [categories, services, selectedCategory]);
 
   // Set the category from URL params if available
   useEffect(() => {
-    if (
-      categoryParam &&
-      ["eyelash", "nails", "eyebrow"].includes(categoryParam)
-    ) {
-      setSelectedCategory(categoryParam);
+    if (categoryParam && categories?.data) {
+      // Check if the category param exists in the actual categories from API
+      const categoryExists = categories.data.some((category: Category) => 
+        category.code === categoryParam
+      );
+      if (categoryExists) {
+        setSelectedCategory(categoryParam);
+      }
     }
-  }, [categoryParam, setSelectedCategory]);
+  }, [categoryParam, setSelectedCategory, categories]);
+
+  // Ensure we have a valid selected category when categories load
+  useEffect(() => {
+    if (categories?.data && categories.data.length > 0) {
+      // If selectedCategory is "all" or not in the available categories, set to first category
+      const categoryExists = categories.data.some((category: Category) => 
+        category.code === selectedCategory
+      );
+      if (!categoryExists && selectedCategory !== "all") {
+        setSelectedCategory(categories.data[0].code);
+      }
+    }
+  }, [categories, selectedCategory, setSelectedCategory]);
+
+  // Create a map of category names for easy lookup
+  const categoryMap = categories?.data?.reduce((acc: Record<string, Record<string, string>>, category: Category) => {
+    acc[category.id] = category.name;
+    return acc;
+  }, {}) || {};
+
+
 
   return (
     <Box className="flex flex-col min-h-screen">
@@ -72,35 +98,47 @@ export default function ServicesPage() {
         {/* Category Filter */}
         <Box className="py-10 border-b ">
           <Box className="container-custom">
+            
+            
             <Box className="flex flex-wrap gap-4 justify-center">
               <Button
                 variant={selectedCategory === "all" ? "default" : "outlined"}
                 onClick={() => setSelectedCategory("all")}
+                className={selectedCategory === "all" ? "bg-primary text-primary-foreground" : ""}
+                sx={{
+                  backgroundColor: selectedCategory === "all" ? 'primary.main' : 'transparent',
+                  color: selectedCategory === "all" ? 'primary.contrastText' : 'text.primary',
+                  borderColor: selectedCategory === "all" ? 'primary.main' : 'divider',
+                  fontWeight: selectedCategory === "all" ? 'bold' : 'normal',
+                 
+                }}
               >
                 {t.allServices[language]}
               </Button>
-              <Button
-                variant={
-                  selectedCategory === "eyelash" ? "default" : "outlined"
-                }
-                onClick={() => setSelectedCategory("eyelash")}
-              >
-                {t.eyelashExtensions[language]}
-              </Button>
-              <Button
-                variant={selectedCategory === "nails" ? "default" : "outlined"}
-                onClick={() => setSelectedCategory("nails")}
-              >
-                {t.nailServices[language]}
-              </Button>
-              <Button
-                variant={
-                  selectedCategory === "eyebrow" ? "default" : "outlined"
-                }
-                onClick={() => setSelectedCategory("eyebrow")}
-              >
-                {t.eyebrowStyling[language]}
-              </Button>
+              
+              {/* Dynamically generate category filter buttons from API data */}
+              {categories?.data?.map((category: Category) => {
+                const categoryName = category.name[language] || category.name.en || category.name.vi || category.code;
+                const isSelected = selectedCategory === category.code;
+                
+                return (
+                  <Button
+                    key={category.code}
+                    variant={isSelected ? "default" : "outlined"}
+                    onClick={() => setSelectedCategory(category.code)}
+                    sx={{
+                      backgroundColor: isSelected ? 'primary.main' : 'transparent',
+                      color: isSelected ? 'primary.contrastText' : 'text.primary',
+                      borderColor: isSelected ? 'primary.main' : 'divider',
+                      fontWeight: isSelected ? 'bold' : 'normal',
+                     
+                    }}
+                  >
+                    {categoryName}
+                 
+                  </Button>
+                );
+              })}
             </Box>
           </Box>
         </Box>
@@ -117,14 +155,8 @@ export default function ServicesPage() {
                 {services?.data?.map((service: Service) => (
                   <Grid item xs={12} md={6} lg={4} key={service.id}>
                     <ServiceCard
-                      category={service.category}
-                      description={service.description}
-                      duration={service.duration}
-                      id={service.id}
-                      name={service.name}
-                      price={{ min: service.price.min, max: service.price.max }}
-                      image={service.image}
-                      popular={service.popular}
+                      service={service}
+                      categoryName={categoryMap[service.category_id]}
                     />
                   </Grid>
                 ))}
@@ -162,15 +194,4 @@ export default function ServicesPage() {
   );
 }
 
-interface Service {
-  id: string;
-  category: ServiceCategory;
-  description: { en: string; vi: string };
-  duration: number;
-  name: { en: string; vi: string };
-  price: { min: number; max?: number };
-  image: string;
-  popular: boolean;
-}
 
-type ServiceCategory = "eyelash" | "nails" | "eyebrow";

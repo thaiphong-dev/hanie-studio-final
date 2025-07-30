@@ -2,7 +2,7 @@
 import type React from "react";
 import { useState, useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Button, TextField, Checkbox, InputLabel } from "@mui/material";
+import { Button, TextField, Checkbox } from "@mui/material";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
@@ -415,11 +415,25 @@ export default function BookingPage() {
                   {translations.booking.step2.title[language]}
                 </h2>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-                  <div>
-                    <InputLabel>
-                      {translations.booking.step2.selectDate[language]}
-                    </InputLabel>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                  {/* Date Selection */}
+                  <div className="bg-gradient-to-br from-accent/8 to-accent/15 rounded-xl p-6 border border-accent/25 shadow-sm">
+                    <div className="flex items-center gap-3 mb-4">
+                      <div className="w-12 h-12 bg-accent/20 rounded-xl flex items-center justify-center">
+                        <CalendarMonth className="text-accent" />
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-xl text-foreground">
+                          {translations.booking.step2.selectDate[language]}
+                        </h3>
+                        <p className="text-sm text-muted-foreground">
+                          {language === "en" 
+                            ? "Choose your preferred date for the appointment" 
+                            : "Chọn ngày bạn muốn đặt lịch hẹn"}
+                        </p>
+                      </div>
+                    </div>
+                    
                     <LocalizationProvider dateAdapter={AdapterDateFns}>
                       <DatePicker
                         value={selectedDate}
@@ -430,17 +444,66 @@ export default function BookingPage() {
                           textField: {
                             fullWidth: true,
                             variant: "outlined",
+                            placeholder: "MM/DD/YYYY",
+                            sx: {
+                              '& .MuiOutlinedInput-root': {
+                                backgroundColor: 'var(--background)',
+                                borderRadius: '12px',
+                                borderColor: 'var(--border)',
+                                '&:hover .MuiOutlinedInput-notchedOutline': {
+                                  borderColor: 'var(--accent)',
+                                  borderWidth: '2px',
+                                },
+                                '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                                  borderColor: 'var(--accent)',
+                                  borderWidth: '2px',
+                                },
+                              },
+                            },
                           },
                         }}
                       />
                     </LocalizationProvider>
+                    
+                    {selectedDate && (
+                      <div className="mt-4 p-4 bg-background rounded-lg border border-accent/30 shadow-sm">
+                        <p className="text-sm text-muted-foreground mb-2">
+                          {language === "en" ? "Selected Date" : "Ngày đã chọn"}
+                        </p>
+                        <p className="font-semibold text-accent text-lg">
+                          {selectedDate.toLocaleDateString(
+                            language === "en" ? "en-US" : "vi-VN",
+                            {
+                              weekday: "long",
+                              day: "numeric",
+                              month: "long",
+                              year: "numeric",
+                            }
+                          )}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
-                  <div>
-                    <InputLabel>
-                      {translations.booking.step2.selectTime[language]}
-                    </InputLabel>
-                    <div className="grid grid-cols-3 gap-2">
+                  {/* Time Selection */}
+                  <div className="bg-gradient-to-br from-accent/8 to-accent/15 rounded-xl p-6 border border-accent/25 shadow-sm">
+                    <div className="flex items-center gap-3 mb-4">
+                      <div className="w-12 h-12 bg-accent/20 rounded-xl flex items-center justify-center">
+                        <AccessTime className="text-accent" />
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-xl text-foreground">
+                          {translations.booking.step2.selectTime[language]}
+                        </h3>
+                        <p className="text-sm text-muted-foreground">
+                          {language === "en" 
+                            ? "Select your preferred time slot" 
+                            : "Chọn khung giờ bạn muốn"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-3">
                       {timeSlots.map((time) => (
                         <Button
                           key={time}
@@ -449,14 +512,101 @@ export default function BookingPage() {
                             selectedTime === time ? "contained" : "outlined"
                           }
                           onClick={() => selectTime(time)}
-                          className="justify-start"
+                          sx={{
+                            borderRadius: '12px',
+                            padding: '14px 8px',
+                            fontSize: '14px',
+                            fontWeight: selectedTime === time ? 600 : 500,
+                            backgroundColor: selectedTime === time ? 'var(--accent)' : 'var(--background)',
+                            borderColor: selectedTime === time ? 'var(--accent)' : 'var(--border)',
+                            color: selectedTime === time ? 'white' : 'var(--foreground)',
+                            boxShadow: selectedTime === time ? '0 4px 12px rgba(0,0,0,0.15)' : 'none',
+                            '&:hover': {
+                              backgroundColor: selectedTime === time ? 'var(--accent)' : 'var(--accent)',
+                              borderColor: 'var(--accent)',
+                              color: 'white',
+                              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                            },
+                            transition: 'all 0.2s ease-in-out',
+                          }}
                         >
                           {time}
                         </Button>
                       ))}
                     </div>
+
+                    {selectedTime && (
+                      <div className="mt-4 p-4 bg-background rounded-lg border border-accent/30 shadow-sm">
+                        <p className="text-sm text-muted-foreground mb-2">
+                          {language === "en" ? "Selected Time" : "Giờ đã chọn"}
+                        </p>
+                        <p className="font-semibold text-accent text-lg">
+                          {selectedTime}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
+
+                {/* Booking Summary Card */}
+                {selectedDate && selectedTime && (
+                  <div className="mb-8 bg-gradient-to-r from-accent/12 to-accent/8 rounded-xl p-6 border border-accent/25 shadow-sm">
+                    <div className="flex items-center gap-3 mb-4">
+                      <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center">
+                        <Check className="text-accent" fontSize="small" />
+                      </div>
+                      <h3 className="font-semibold text-xl text-foreground">
+                        {language === "en" ? "Appointment Summary" : "Tóm Tắt Lịch Hẹn"}
+                      </h3>
+                    </div>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
+                        <CalendarMonth className="text-accent" fontSize="small" />
+                        <div>
+                          <p className="text-xs text-muted-foreground font-medium">
+                            {language === "en" ? "Date" : "Ngày"}
+                          </p>
+                          <p className="font-semibold text-foreground">
+                            {selectedDate.toLocaleDateString(
+                              language === "en" ? "en-US" : "vi-VN",
+                              {
+                                weekday: "short",
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              }
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
+                        <AccessTime className="text-accent" fontSize="small" />
+                        <div>
+                          <p className="text-xs text-muted-foreground font-medium">
+                            {language === "en" ? "Time" : "Giờ"}
+                          </p>
+                          <p className="font-semibold text-foreground">{selectedTime}</p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
+                        <div className="w-6 h-6 bg-accent/20 rounded-full flex items-center justify-center">
+                          <span className="text-xs text-accent font-bold">⏱</span>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground font-medium">
+                            {language === "en" ? "Duration" : "Thời gian"}
+                          </p>
+                          <p className="font-semibold text-foreground">
+                            {formatDuration(totalDuration, language)}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex justify-between">
                   <Button variant="outlined" onClick={() => setStep(1)}>
@@ -483,7 +633,17 @@ export default function BookingPage() {
 
                 <form onSubmit={handleSubmit}>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                    <div>
+                    <div className="bg-gradient-to-br from-accent/8 to-accent/15 rounded-xl p-6 border border-accent/25 shadow-sm">
+                      <div className="flex items-center gap-3 mb-4">
+                        <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center">
+                          <span className="text-accent font-bold">👤</span>
+                        </div>
+                        <div>
+                          <h3 className="font-semibold text-lg text-foreground">
+                            {translations.booking.step3.fullName[language]}
+                          </h3>
+                        </div>
+                      </div>
                       <TextField
                         id="name"
                         value={bookingDetails.name}
@@ -492,11 +652,33 @@ export default function BookingPage() {
                         }
                         required
                         fullWidth
-                        label={translations.booking.step3.fullName[language]}
+                        variant="outlined"
+                        sx={{
+                          '& .MuiOutlinedInput-root': {
+                            backgroundColor: 'var(--background)',
+                            borderRadius: '12px',
+                            '&:hover .MuiOutlinedInput-notchedOutline': {
+                              borderColor: 'var(--accent)',
+                            },
+                            '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                              borderColor: 'var(--accent)',
+                            },
+                          },
+                        }}
                       />
                     </div>
 
-                    <div>
+                    <div className="bg-gradient-to-br from-accent/8 to-accent/15 rounded-xl p-6 border border-accent/25 shadow-sm">
+                      <div className="flex items-center gap-3 mb-4">
+                        <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center">
+                          <span className="text-accent font-bold">📞</span>
+                        </div>
+                        <div>
+                          <h3 className="font-semibold text-lg text-foreground">
+                            {translations.booking.step3.phone[language]}
+                          </h3>
+                        </div>
+                      </div>
                       <TextField
                         id="phone"
                         type="tel"
@@ -506,38 +688,60 @@ export default function BookingPage() {
                         }
                         required
                         fullWidth
-                        label={translations.booking.step3.phone[language]}
+                        variant="outlined"
+                        sx={{
+                          '& .MuiOutlinedInput-root': {
+                            backgroundColor: 'var(--background)',
+                            borderRadius: '12px',
+                            '&:hover .MuiOutlinedInput-notchedOutline': {
+                              borderColor: 'var(--accent)',
+                            },
+                            '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                              borderColor: 'var(--accent)',
+                            },
+                          },
+                        }}
                       />
                     </div>
 
-                    <div>
-                      <TextField
-                        id="email"
-                        type="email"
-                        value={bookingDetails.email}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          updateBookingDetails({ email: e.target.value })
-                        }
-                        required
-                        fullWidth
-                        label={translations.booking.step3.email[language]}
-                      />
-                    </div>
+                 
 
-                    <div className="md:col-span-2">
+                    <div className="md:col-span-2 bg-gradient-to-br from-accent/8 to-accent/15 rounded-xl p-6 border border-accent/25 shadow-sm">
+                      <div className="flex items-center gap-3 mb-4">
+                        <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center">
+                          <span className="text-accent font-bold">📝</span>
+                        </div>
+                        <div>
+                          <h3 className="font-semibold text-lg text-foreground">
+                            {translations.booking.step3.notes[language]}
+                          </h3>
+                          <p className="text-sm text-muted-foreground">
+                            {translations.booking.step3.notesPlaceholder[language]}
+                          </p>
+                        </div>
+                      </div>
                       <TextField
                         id="notes"
                         value={bookingDetails.notes}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                           updateBookingDetails({ notes: e.target.value })
                         }
-                        placeholder={
-                          translations.booking.step3.notesPlaceholder[language]
-                        }
                         rows={4}
                         fullWidth
                         multiline
-                        label={translations.booking.step3.notes[language]}
+                        variant="outlined"
+                        sx={{
+                          '& .MuiOutlinedInput-root': {
+                            backgroundColor: 'var(--background)',
+                            borderRadius: '12px',
+                            '&:hover .MuiOutlinedInput-notchedOutline': {
+                              borderColor: 'var(--accent)',
+                            },
+                            '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                              borderColor: 'var(--accent)',
+                            },
+                          },
+                        }}
                       />
                     </div>
                   </div>
@@ -546,55 +750,63 @@ export default function BookingPage() {
                   {selectedCategories.length > 0 &&
                     selectedDate &&
                     selectedTime && (
-                      <div className="bg-muted text-accent rounded-lg p-6 mb-8">
-                        <h3 className="font-medium mb-4">
-                          {translations.booking.summary.title[language]}
-                        </h3>
+                      <div className="bg-gradient-to-r from-accent/12 to-accent/8 rounded-xl p-6 border border-accent/25 shadow-sm mb-8">
+                        <div className="flex items-center gap-3 mb-4">
+                          <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center">
+                            <Check className="text-accent" fontSize="small" />
+                          </div>
+                          <h3 className="font-semibold text-xl text-foreground">
+                            {translations.booking.summary.title[language]}
+                          </h3>
+                        </div>
 
                         <div className="space-y-4">
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <div>
-                              <p className="text-sm text-muted-foreground mb-1">
-                                {translations.booking.summary.date[language]}
-                              </p>
-                              <p className="font-medium flex items-center">
-                                <CalendarMonth
-                                  sx={{ fontSize: 16, marginRight: 1 }}
-                                />
-                                {selectedDate.toLocaleDateString(
-                                  language === "en" ? "en-US" : "vi-VN",
-                                  {
-                                    weekday: "short",
-                                    day: "numeric",
-                                    month: "short",
-                                    year: "numeric",
-                                  }
-                                )}
-                              </p>
+                            <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
+                              <CalendarMonth className="text-accent" fontSize="small" />
+                              <div>
+                                <p className="text-xs text-muted-foreground font-medium">
+                                  {translations.booking.summary.date[language]}
+                                </p>
+                                <p className="font-semibold text-foreground">
+                                  {selectedDate.toLocaleDateString(
+                                    language === "en" ? "en-US" : "vi-VN",
+                                    {
+                                      weekday: "short",
+                                      day: "numeric",
+                                      month: "short",
+                                      year: "numeric",
+                                    }
+                                  )}
+                                </p>
+                              </div>
                             </div>
-                            <div>
-                              <p className="text-sm text-muted-foreground mb-1">
-                                {translations.booking.summary.time[language]}
-                              </p>
-                              <p className="font-medium flex items-center">
-                                <AccessTime
-                                  sx={{ fontSize: 16, marginRight: 1 }}
-                                />
-                                {selectedTime}
-                              </p>
+                            <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
+                              <AccessTime className="text-accent" fontSize="small" />
+                              <div>
+                                <p className="text-xs text-muted-foreground font-medium">
+                                  {translations.booking.summary.time[language]}
+                                </p>
+                                <p className="font-semibold text-foreground">{selectedTime}</p>
+                              </div>
                             </div>
-                            <div>
-                              <p className="text-sm text-muted-foreground mb-1">
-                                {language === "en" ? "Duration" : "Thời gian"}
-                              </p>
-                              <p className="font-medium">
-                                {formatDuration(totalDuration, language)}
-                              </p>
+                            <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
+                              <div className="w-6 h-6 bg-accent/20 rounded-full flex items-center justify-center">
+                                <span className="text-xs text-accent font-bold">⏱</span>
+                              </div>
+                              <div>
+                                <p className="text-xs text-muted-foreground font-medium">
+                                  {language === "en" ? "Duration" : "Thời gian"}
+                                </p>
+                                <p className="font-semibold text-foreground">
+                                  {formatDuration(totalDuration, language)}
+                                </p>
+                              </div>
                             </div>
                           </div>
 
                           <div>
-                            <p className="text-sm text-muted-foreground mb-2">
+                            <p className="text-sm text-muted-foreground font-medium mb-3">
                               {translations.booking.summary.service[language]}
                             </p>
                             <div className="space-y-2">
@@ -605,9 +817,16 @@ export default function BookingPage() {
                                 return category ? (
                                   <div
                                     key={category.id}
-                                    className="flex justify-between py-1 border-b /50 last:border-0"
+                                    className="flex justify-between items-center p-3 bg-background rounded-lg border border-accent/20 shadow-sm"
                                   >
-                                    <p>{category.name[language]}</p>
+                                    <div className="flex items-center gap-3">
+                                      <div className="w-8 h-8 bg-accent/10 rounded-lg flex items-center justify-center">
+                                        <span className="text-accent text-xs font-bold">
+                                          {category.id.charAt(0).toUpperCase()}
+                                        </span>
+                                      </div>
+                                      <p className="font-medium text-foreground">{category.name[language]}</p>
+                                    </div>
                                   </div>
                                 ) : null;
                               })}
@@ -618,7 +837,21 @@ export default function BookingPage() {
                     )}
 
                   <div className="flex justify-between">
-                    <Button variant="outlined" onClick={() => setStep(2)}>
+                    <Button 
+                      variant="outlined" 
+                      onClick={() => setStep(2)}
+                      // sx={{
+                      //   borderRadius: '12px',
+                      //   padding: '12px 24px',
+                      //   borderColor: 'var(--border)',
+                      //   color: 'var(--foreground)',
+                      //   '&:hover': {
+                      //     borderColor: 'var(--accent)',
+                      //     backgroundColor: 'var(--accent)',
+                      //     color: 'white',
+                      //   },
+                      // }}
+                    >
                       {translations.booking.buttons.back[language]}
                     </Button>
                     <Button
@@ -628,9 +861,22 @@ export default function BookingPage() {
                       disabled={
                         !bookingDetails.name ||
                         !bookingDetails.phone ||
-                        !bookingDetails.email ||
+                        // !bookingDetails.email ||
                         createBookingMutation.isPending
                       }
+                      // sx={{
+                      //   borderRadius: '12px',
+                      //   padding: '12px 32px',
+                      //   backgroundColor: 'var(--accent)',
+                      //   '&:hover': {
+                      //     backgroundColor: 'var(--accent)',
+                      //     opacity: 0.9,
+                      //   },
+                      //   '&:disabled': {
+                      //     backgroundColor: 'var(--muted)',
+                      //     color: 'var(--muted-foreground)',
+                      //   },
+                      // }}
                     >
                       {createBookingMutation.isPending
                         ? translations.booking.buttons.confirming[language]

@@ -1,96 +1,94 @@
-export type ServiceCategory = "eyelash" | "nails" | "eyebrow";
+// Export database types
+export type {
+  BaseEntity,
+  BaseEntityWithUpdate,
+  BaseEntityWithNumericId,
+  BaseEntityWithNumericIdAndUpdate,
+  User,
+  Profile,
+  Role,
+  RefreshToken,
+  Category,
+  Service,
+  AppointmentStatus,
+  BookingGroup,
+  Appointment,
+  WorkingSession,
+  AppointmentSlot,
+  AppointmentDetail,
+  ChatSession,
+  ChatMessage,
+  Invoice,
+  InvoiceService,
+  Voucher,
+  UserVoucher,
+  PointLog,
+  Setting,
+  Draft
+} from './database';
 
-export interface Service {
-  id: string;
-  name: {
-    vi: string;
-    en: string;
-  };
+// Export API types
+export type {
+  ApiResponse,
+  PaginationParams,
+  SortParams,
+  FilterParams,
+  LoginRequest,
+  LoginResponse,
+  RegisterRequest,
+  ChangePasswordRequest,
+  RefreshTokenRequest,
+  RefreshTokenResponse,
+  GetCategoriesResponse,
+  GetCategoryResponse,
+  GetServicesRequest,
+  GetServicesResponse,
+  GetServiceResponse,
+  CreateAppointmentRequest,
+  UpdateAppointmentRequest,
+  GetAppointmentsRequest,
+  GetAppointmentsResponse,
+  GetAppointmentResponse,
+  CreateInvoiceRequest,
+  UpdateInvoiceRequest,
+  GetInvoicesRequest,
+  GetInvoicesResponse,
+  GetInvoiceResponse,
+  SendMessageRequest,
+  GetChatSessionsRequest,
+  GetChatSessionsResponse,
+  GetChatMessagesRequest,
+  GetChatMessagesResponse,
+  GetVouchersRequest,
+  GetVouchersResponse,
+  ApplyVoucherRequest,
+  GetPointsHistoryRequest,
+  GetPointsHistoryResponse,
+  UserWithProfile,
+  AppointmentWithDetails,
+  AppointmentDetailWithRelations,
+  ServiceWithCategory,
+  InvoiceWithDetails,
+  InvoiceServiceWithService,
+  ChatSessionWithMessages,
+  Language,
+  MultilingualText,
+  AppointmentStatusType,
+  PaymentStatusType,
+  PaymentMethodType,
+  ChatSenderType
+} from './api';
 
-  description: {
-    vi: string;
-    en: string;
-  };
-  price: {
-    min?: number;
-    max?: number;
-  };
-  image?: string;
-  duration: number; // in minutes
-  category: ServiceCategory;
-  popular?: boolean;
-}
-
-export interface Testimonial {
-  id: string;
-  name: string;
-  avatar: string;
-  rating: number;
-  comment: {
-    vi: string;
-    en: string;
-  };
-  service: {
-    vi: string;
-    en: string;
-  };
-  date: string;
-}
-
-export interface TeamMember {
-  id: string;
-  name: string;
-  role: {
-    vi: string;
-    en: string;
-  };
-  bio: {
-    vi: string;
-    en: string;
-  };
-  image: string;
-  specialties: {
-    vi: string[];
-    en: string[];
-  };
-}
-
-export interface GalleryItem {
-  id: string;
-  image: string;
-  category: ServiceCategory;
-  title: {
-    vi: string;
-    en: string;
-  };
-}
-
-export type AppointmentStatus =
-  | "pending"
-  | "confirmed"
-  | "completed"
-  | "cancelled";
-
-export interface Appointment {
-  id: string;
-  date: string;
-  time: string;
-  name: string;
-  email: string;
-  phone: string;
-  serviceCategories: ServiceCategory[];
-  serviceId?: string;
-  notes?: string;
-  status: AppointmentStatus;
-}
-
-export interface Customer {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  appointments: Appointment[];
-  createdAt: Date;
-}
-
-export * from "./chat";
+// Export legacy types for backward compatibility
+export type {
+  ServiceCategory,
+  LegacyService,
+  Testimonial,
+  TeamMember,
+  GalleryItem,
+  LegacyAppointmentStatus,
+  LegacyAppointment,
+  Customer,
+  LegacyChatSession,
+  Message
+} from './legacy';

@@ -35,49 +35,33 @@ import {
 } from "@mui/icons-material";
 import { useStore } from "@/stores/useStore";
 import Link from "next/link";
-import { eyelashServices } from "@/data/eyelash-services";
-import { nailServices } from "@/data/nail-services";
-import { eyebrowServices } from "@/data/eyebrow-services";
 import { formatCurrency, formatDuration } from "@/lib/utils";
-
-// Combine all services
-const allServices = [...eyelashServices, ...nailServices, ...eyebrowServices];
-
-interface Service {
-  id: string;
-  name: {
-    en: string;
-    vi: string;
-  };
-  description: {
-    en: string;
-    vi: string;
-  };
-  category: string;
-  price: {
-    min?: number;
-    max?: number;
-  };
-  duration: number;
-  popular?: boolean;
-}
+import { useService } from "@/hooks/useServices";
+import { useCategory } from "@/hooks/useCategory";
+import type { Service } from "@/types";
 
 // Helper function to format price safely
-const formatPrice = (price: { min?: number; max?: number }) => {
-  if (price.min === undefined) return "N/A";
-  if (price.max === undefined) return formatCurrency(price.min);
-  return `${formatCurrency(price.min)} - ${formatCurrency(price.max)}`;
+const formatPrice = (service: Service) => {
+  if (service.price_min === undefined) return "N/A";
+  if (service.price_max === undefined) return formatCurrency(service.price_min);
+  return `${formatCurrency(service.price_min)} - ${formatCurrency(service.price_max)}`;
 };
 
 export default function ServicesPage() {
   const { language } = useStore();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [services, setServices] = useState<Service[]>(allServices);
   const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isViewDialogOpen, setIsViewDialogOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+
+  // Get all services and categories from API
+  const { data: servicesData, isLoading: servicesLoading } = useService("all");
+  const { data: categoriesData, isLoading: categoriesLoading } = useCategory();
+
+  const services = servicesData?.data || [];
+  const categories = categoriesData?.data || [];
 
   const handleMenuClick = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -90,54 +74,38 @@ export default function ServicesPage() {
   // Filter services based on search and category
   const filteredServices = services.filter((service) => {
     const searchLower = searchQuery.toLowerCase();
+    const serviceName = service.name[language] || service.name.en || service.name.vi || '';
+    const serviceDescription = service.description[language] || service.description.en || service.description.vi || '';
+    
     const matchesSearch =
-      service.name.en.toLowerCase().includes(searchLower) ||
-      service.name.vi.toLowerCase().includes(searchLower) ||
-      service.description.en.toLowerCase().includes(searchLower) ||
-      service.description.vi.toLowerCase().includes(searchLower);
+      serviceName.toLowerCase().includes(searchLower) ||
+      serviceDescription.toLowerCase().includes(searchLower);
 
     const matchesCategory =
-      !selectedCategory || service.category === selectedCategory;
+      !selectedCategory || service.category_id === selectedCategory;
 
     return matchesSearch && matchesCategory;
   });
 
   // Get category badge
   const getCategoryBadge = (category: string) => {
-    switch (category) {
-      case "eyelash":
-        return (
-          <Chip
-            label={language === "en" ? "Eyelash" : "Nối Mi"}
-            sx={{ bgcolor: "pink.500", color: "white" }}
-          />
-        );
-      case "nails":
-        return (
-          <Chip
-            label={language === "en" ? "Nails" : "Móng"}
-            sx={{ bgcolor: "blue.500", color: "white" }}
-          />
-        );
-      case "eyebrow":
-        return (
-          <Chip
-            label={language === "en" ? "Eyebrow" : "Chân Mày"}
-            sx={{ bgcolor: "purple.500", color: "white" }}
-          />
-        );
-      default:
-        return null;
-    }
+    const categoryData = categories.find(c => c.id === category);
+    if (!categoryData) return null;
+
+    return (
+      <Chip
+        label={language === "en" ? categoryData.name_en : categoryData.name_vi}
+        sx={{ bgcolor: "blue.500", color: "white" }}
+      />
+    );
   };
 
   // Handle service deletion
   const handleDeleteService = () => {
     if (!selectedService) return;
 
-    setServices((prev) =>
-      prev.filter((service) => service.id !== selectedService.id)
-    );
+    // TODO: Implement actual API call for deletion
+    console.log("Deleting service:", selectedService);
     setIsDeleteDialogOpen(false);
   };
 
@@ -216,42 +184,21 @@ export default function ServicesPage() {
           >
             {language === "en" ? "All" : "Tất Cả"} ({services.length})
           </Button>
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => setSelectedCategory("eyelash")}
-            sx={{
-              bgcolor:
-                selectedCategory === "eyelash" ? "pink.100" : "transparent",
-            }}
-          >
-            {language === "en" ? "Eyelash" : "Nối Mi"} (
-            {services.filter((s) => s.category === "eyelash").length})
-          </Button>
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => setSelectedCategory("nails")}
-            sx={{
-              bgcolor:
-                selectedCategory === "nails" ? "blue.100" : "transparent",
-            }}
-          >
-            {language === "en" ? "Nails" : "Móng"} (
-            {services.filter((s) => s.category === "nails").length})
-          </Button>
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => setSelectedCategory("eyebrow")}
-            sx={{
-              bgcolor:
-                selectedCategory === "eyebrow" ? "purple.100" : "transparent",
-            }}
-          >
-            {language === "en" ? "Eyebrow" : "Chân Mày"} (
-            {services.filter((s) => s.category === "eyebrow").length})
-          </Button>
+          {categories.map(category => (
+            <Button
+              key={category.id}
+              variant="outlined"
+              size="small"
+              onClick={() => setSelectedCategory(category.id)}
+              sx={{
+                bgcolor:
+                  selectedCategory === category.id ? "blue.100" : "transparent",
+              }}
+            >
+              {language === "en" ? category.name_en : category.name_vi} (
+              {services.filter((s) => s.category_id === category.id).length})
+            </Button>
+          ))}
         </Box>
       </Box>
 
@@ -298,9 +245,9 @@ export default function ServicesPage() {
                         </Box>
                       </TableCell>
                       <TableCell>
-                        {getCategoryBadge(service.category)}
+                        {getCategoryBadge(service.category_id)}
                       </TableCell>
-                      <TableCell>{formatPrice(service.price)}</TableCell>
+                      <TableCell>{formatPrice(service)}</TableCell>
                       <TableCell>
                         <Box className="flex items-center">
                           <AccessTime className="h-3 w-3 mr-1 text-muted-foreground" />
@@ -390,7 +337,7 @@ export default function ServicesPage() {
             {selectedService?.name[language]}
           </Typography>
           <Typography variant="subtitle2" color="text.secondary">
-            {getCategoryBadge(selectedService?.category || "")}
+            {getCategoryBadge(selectedService?.category_id || "")}
           </Typography>
         </DialogTitle>
         <DialogContent>
@@ -419,7 +366,7 @@ export default function ServicesPage() {
                     {language === "en" ? "Price" : "Giá"}
                   </Typography>
                   <Typography variant="subtitle2">
-                    {formatPrice(selectedService.price)}
+                    {formatPrice(selectedService)}
                   </Typography>
                 </Box>
                 <Box>

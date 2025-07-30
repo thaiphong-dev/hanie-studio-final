@@ -9,7 +9,7 @@ export function useCategory() {
       return res.data;
     },
     retry: 1,
-    staleTime: Infinity,
+    staleTime: 5 * 60 * 1000, // 5 minutes
   });
 
   return query;

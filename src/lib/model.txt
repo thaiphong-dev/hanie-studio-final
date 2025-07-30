@@ -1,0 +1,215 @@
+-- WARNING: This schema is for context only and is not meant to be run.
+-- Table order and constraints may not be valid for execution.
+
+CREATE TABLE public.appointment_details (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  appointment_id uuid NOT NULL,
+  category_id uuid NOT NULL,
+  slot_id uuid NOT NULL,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT appointment_details_pkey PRIMARY KEY (id),
+  CONSTRAINT appointment_details_slot_id_fkey FOREIGN KEY (slot_id) REFERENCES public.appointment_slots(id),
+  CONSTRAINT appointment_details_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id)
+);
+CREATE TABLE public.appointment_slots (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  slot_time timestamp with time zone NOT NULL,
+  working_session_id uuid NOT NULL,
+  booked_slots integer NOT NULL DEFAULT 0,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  max_bookings integer NOT NULL DEFAULT 3,
+  CONSTRAINT appointment_slots_pkey PRIMARY KEY (id),
+  CONSTRAINT appointment_slots_working_session_id_fkey FOREIGN KEY (working_session_id) REFERENCES public.working_sessions(id)
+);
+CREATE TABLE public.appointment_statuses (
+  id integer NOT NULL DEFAULT nextval('appointment_statuses_id_seq'::regclass),
+  status_code text NOT NULL UNIQUE,
+  status_name text NOT NULL,
+  CONSTRAINT appointment_statuses_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.appointments (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  booking_group_id uuid,
+  status_id integer,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT appointments_pkey PRIMARY KEY (id),
+  CONSTRAINT appointments_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id),
+  CONSTRAINT appointments_status_id_fkey FOREIGN KEY (status_id) REFERENCES public.appointment_statuses(id),
+  CONSTRAINT appointments_booking_group_id_fkey FOREIGN KEY (booking_group_id) REFERENCES public.booking_groups(id)
+);
+CREATE TABLE public.booking_groups (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT booking_groups_pkey PRIMARY KEY (id),
+  CONSTRAINT booking_groups_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id)
+);
+CREATE TABLE public.categories (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  code text NOT NULL,
+  name jsonb NOT NULL,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT categories_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.chat_messages (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  session_id uuid,
+  sender text NOT NULL CHECK (sender = ANY (ARRAY['user'::text, 'hanie'::text])),
+  sender_name text,
+  content text,
+  image_url text,
+  sent_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT chat_messages_pkey PRIMARY KEY (id),
+  CONSTRAINT chat_messages_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.chat_sessions(id)
+);
+CREATE TABLE public.chat_sessions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT chat_sessions_pkey PRIMARY KEY (id),
+  CONSTRAINT chat_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id)
+);
+CREATE TABLE public.draft (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT draft_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.invoice_services (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  invoice_id uuid,
+  service_id uuid,
+  price integer NOT NULL,
+  CONSTRAINT invoice_services_pkey PRIMARY KEY (id),
+  CONSTRAINT invoice_services_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.invoices(id),
+  CONSTRAINT invoice_services_service_id_fkey FOREIGN KEY (service_id) REFERENCES public.services(id)
+);
+CREATE TABLE public.invoices (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  appointment_id uuid UNIQUE,
+  user_id uuid,
+  total_amount integer NOT NULL CHECK (total_amount >= 0),
+  points_earned integer DEFAULT 0 CHECK (points_earned >= 0),
+  voucher_id uuid,
+  discount_amount integer DEFAULT 0 CHECK (discount_amount >= 0),
+  status text DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'paid'::text, 'cancelled'::text])),
+  payment_method text CHECK (payment_method = ANY (ARRAY['cash'::text, 'bank_transfer'::text, 'momo'::text, 'other'::text])),
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  updated_by uuid,
+  created_by uuid,
+  final_amount integer,
+  CONSTRAINT invoices_pkey PRIMARY KEY (id),
+  CONSTRAINT invoices_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id),
+  CONSTRAINT invoices_voucher_id_fkey FOREIGN KEY (voucher_id) REFERENCES public.vouchers(id),
+  CONSTRAINT invoices_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id),
+  CONSTRAINT invoices_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id)
+);
+CREATE TABLE public.point_logs (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid,
+  change_amount integer NOT NULL,
+  reason text,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT point_logs_pkey PRIMARY KEY (id),
+  CONSTRAINT point_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id)
+);
+CREATE TABLE public.profiles (
+  id uuid NOT NULL,
+  full_name text,
+  address text,
+  avatar_url text,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT profiles_pkey PRIMARY KEY (id),
+  CONSTRAINT profiles_id_fkey FOREIGN KEY (id) REFERENCES public.users(id)
+);
+CREATE TABLE public.refresh_tokens (
+  id integer NOT NULL DEFAULT nextval('refresh_tokens_id_seq'::regclass),
+  user_id uuid NOT NULL,
+  token text NOT NULL UNIQUE,
+  expires_at timestamp with time zone NOT NULL,
+  revoked boolean DEFAULT false,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT refresh_tokens_pkey PRIMARY KEY (id),
+  CONSTRAINT refresh_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id)
+);
+CREATE TABLE public.roles (
+  id integer NOT NULL DEFAULT nextval('roles_id_seq'::regclass),
+  name text NOT NULL UNIQUE,
+  description text,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT roles_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.services (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  code text NOT NULL,
+  name jsonb NOT NULL,
+  description jsonb NOT NULL,
+  price_min integer NOT NULL,
+  price_max integer,
+  duration integer NOT NULL,
+  image text,
+  popular boolean DEFAULT false,
+  category_id uuid NOT NULL,
+  created_at timestamp with time zone DEFAULT now(),
+  is_active boolean NOT NULL DEFAULT true,
+  CONSTRAINT services_pkey PRIMARY KEY (id),
+  CONSTRAINT services_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id)
+);
+CREATE TABLE public.settings (
+  key text NOT NULL,
+  value jsonb NOT NULL,
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT settings_pkey PRIMARY KEY (key)
+);
+CREATE TABLE public.user_vouchers (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid,
+  voucher_id uuid,
+  is_used boolean DEFAULT false,
+  used_at timestamp with time zone,
+  assigned_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT user_vouchers_pkey PRIMARY KEY (id),
+  CONSTRAINT user_vouchers_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id),
+  CONSTRAINT user_vouchers_voucher_id_fkey FOREIGN KEY (voucher_id) REFERENCES public.vouchers(id)
+);
+CREATE TABLE public.users (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  phone text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  role_id integer,
+  points integer DEFAULT 0,
+  is_active boolean DEFAULT true,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT users_pkey PRIMARY KEY (id),
+  CONSTRAINT users_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.roles(id)
+);
+CREATE TABLE public.vouchers (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  code text NOT NULL UNIQUE,
+  description text,
+  discount_percent integer,
+  discount_amount integer,
+  min_points_required integer,
+  valid_from timestamp with time zone,
+  valid_to timestamp with time zone,
+  is_active boolean DEFAULT true,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  min_spend integer DEFAULT 100000 CHECK (min_spend > 0),
+  CONSTRAINT vouchers_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.working_sessions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  start_time time without time zone NOT NULL,
+  end_time time without time zone NOT NULL,
+  max_bookings integer NOT NULL DEFAULT 1,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT working_sessions_pkey PRIMARY KEY (id)
+);

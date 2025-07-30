@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { ServiceCategory } from "@/types";
 
 export type Theme = "light" | "dark";
 export type Language = "en" | "vi";
@@ -16,11 +15,11 @@ interface StoreState {
   setTheme: (theme: Theme) => void;
 
   // Service Filters
-  selectedCategory: ServiceCategory | "all";
-  setSelectedCategory: (category: ServiceCategory | "all") => void;
+  selectedCategory: string;
+  setSelectedCategory: (category: string) => void;
 
   // Booking State
-  selectedServiceCategory: ServiceCategory | null;
+  selectedServiceCategory: string | null;
   selectedDate: Date | null;
   selectedTime: string | null;
   bookingDetails: {
@@ -31,7 +30,7 @@ interface StoreState {
   };
 
   // Actions
-  selectServiceCategory: (category: ServiceCategory | null) => void;
+  selectServiceCategory: (category: string | null) => void;
   selectDate: (date: Date | null) => void;
   selectTime: (time: string | null) => void;
   updateBookingDetails: (
@@ -69,7 +68,7 @@ export const useStore = create<StoreState>()(
       },
 
       // Actions
-      selectServiceCategory: (category) =>
+      selectServiceCategory: (category: string | null) =>
         set({ selectedServiceCategory: category }),
       selectDate: (date) => set({ selectedDate: date }),
       selectTime: (time) => set({ selectedTime: time }),

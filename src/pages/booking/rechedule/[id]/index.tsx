@@ -47,7 +47,7 @@ interface Appointment {
 
 export default function ReschedulePage() {
   const params = useParams();
-  const appointmentId = params.id as string;
+  const appointmentId = params?.id as string;
   const [isLoading, setIsLoading] = useState(true);
   const [appointment, setAppointment] = useState<Appointment | null>(null);
   const [newDate, setNewDate] = useState<Date | null>(null);
@@ -72,6 +72,8 @@ export default function ReschedulePage() {
   ];
 
   useEffect(() => {
+    if (!appointmentId) return;
+    
     const fetchAppointment = async () => {
       setIsLoading(true);
       try {
@@ -148,6 +150,21 @@ export default function ReschedulePage() {
       setIsSubmitting(false);
     }
   };
+
+  // Handle case when appointmentId is not available (during static generation)
+  if (!appointmentId) {
+    return (
+      <Box className="flex flex-col min-h-screen">
+        <main className="flex-grow pt-24 bg-background text-foreground">
+          <Box className="container-custom py-20">
+            <Box className="max-w-md mx-auto text-center">
+              <CircularProgress color="primary" />
+            </Box>
+          </Box>
+        </main>
+      </Box>
+    );
+  }
 
   if (success) {
     return (
@@ -411,4 +428,18 @@ export default function ReschedulePage() {
       </main>
     </Box>
   );
+}
+
+// Static generation functions to prevent build errors
+export async function getStaticPaths() {
+  return {
+    paths: [],
+    fallback: 'blocking',
+  };
+}
+
+export async function getStaticProps() {
+  return {
+    props: {},
+  };
 }

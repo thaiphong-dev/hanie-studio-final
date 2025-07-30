@@ -1,16 +1,12 @@
 import { QueryClient } from "@tanstack/react-query";
-import { eyelashServices } from "@/data/eyelash-services";
-import { nailServices } from "@/data/nail-services";
-import { eyebrowServices } from "@/data/eyebrow-services";
 import { testimonials } from "@/data/testimonials";
 import { team } from "@/data/team";
 import { gallery } from "@/data/gallery";
 import type {
-  Service,
   ServiceCategory,
   Appointment,
-  ChatSession,
   Message,
+  LegacyChatSession,
 } from "@/types";
 
 // Initialize QueryClient
@@ -23,57 +19,8 @@ export const queryClient = new QueryClient({
   },
 });
 
-// Mock API functions (would be replaced with real API calls to Supabase)
+// API functions using Supabase
 export const api = {
-  // Services
-  getServices: async (): Promise<Service[]> => {
-    // Simulate API delay
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    return [...eyelashServices, ...nailServices, ...eyebrowServices];
-  },
-
-  getServicesByCategory: async (
-    category: ServiceCategory
-  ): Promise<Service[]> => {
-    // Simulate API delay
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    switch (category) {
-      case "eyelash":
-        return eyelashServices;
-      case "nails":
-        return nailServices;
-      case "eyebrow":
-        return eyebrowServices;
-      default:
-        return [];
-    }
-  },
-
-  getServiceById: async (id: string): Promise<Service | undefined> => {
-    // Simulate API delay
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    const allServices = [
-      ...eyelashServices,
-      ...nailServices,
-      ...eyebrowServices,
-    ];
-    return allServices.find((service) => service.id === id);
-  },
-
-  getPopularServices: async (): Promise<Service[]> => {
-    // Simulate API delay
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    const allServices = [
-      ...eyelashServices,
-      ...nailServices,
-      ...eyebrowServices,
-    ];
-    return allServices.filter((service) => service.popular);
-  },
-
   // Testimonials
   getTestimonials: async () => {
     // Simulate API delay
@@ -103,21 +50,22 @@ export const api = {
 
   // Bookings
   createBooking: async (
-    booking: Omit<Appointment, "id" | "status">
+    booking: Omit<Appointment, "id" | "created_at" | "updated_at">
   ): Promise<Appointment> => {
     // Simulate API delay
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
-    // Generate a fake ID and return the booking with a pending status
+    // Generate a fake ID and return the booking with timestamps
     return {
       ...booking,
       id: Math.random().toString(36).substring(2, 11),
-      status: "pending",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     };
   },
 
   // Chat API functions
-  getChatSessions: async (): Promise<ChatSession[]> => {
+  getChatSessions: async (): Promise<LegacyChatSession[]> => {
     // Mock implementation
     await new Promise((resolve) => setTimeout(resolve, 500));
     return [
@@ -126,7 +74,7 @@ export const api = {
         userId: "user1",
         userName: "Nguyễn Văn A",
         lastMessage: "Tôi muốn đặt lịch vào ngày mai",
-        lastMessageTime: new Date(),
+        lastMessageTime: new Date().toISOString(),
         unreadCount: 2,
       },
       {
@@ -134,7 +82,7 @@ export const api = {
         userId: "user2",
         userName: "Trần Thị B",
         lastMessage: "Cảm ơn bạn rất nhiều!",
-        lastMessageTime: new Date(Date.now() - 3600000),
+        lastMessageTime: new Date(Date.now() - 3600000).toISOString(),
         unreadCount: 0,
       },
       {
@@ -142,7 +90,7 @@ export const api = {
         userId: "user3",
         userName: "Lê Văn C",
         lastMessage: "Tôi có thể đổi lịch hẹn không?",
-        lastMessageTime: new Date(Date.now() - 86400000),
+        lastMessageTime: new Date(Date.now() - 86400000).toISOString(),
         unreadCount: 1,
       },
       {
@@ -150,7 +98,7 @@ export const api = {
         userId: "user4",
         userName: "Phạm Thị D",
         lastMessage: "Dịch vụ của bạn thật tuyệt vời",
-        lastMessageTime: new Date(Date.now() - 172800000),
+        lastMessageTime: new Date(Date.now() - 172800000).toISOString(),
         unreadCount: 0,
       },
       {
@@ -158,7 +106,7 @@ export const api = {
         userId: "user5",
         userName: "Hoàng Văn E",
         lastMessage: "Tôi muốn hỏi về giá dịch vụ",
-        lastMessageTime: new Date(Date.now() - 259200000),
+        lastMessageTime: new Date(Date.now() - 259200000).toISOString(),
         unreadCount: 3,
       },
     ];
@@ -172,20 +120,17 @@ export const api = {
     const commonMessages = [
       {
         id: "msg1",
-        userId: chatId.replace("chat", "user"),
+        sessionId: chatId,
+        sender: "user" as const,
         content: "Xin chào, tôi cần giúp đỡ về dịch vụ của bạn",
-        timestamp: new Date(Date.now() - 3600000 * 2),
-        isRead: true,
-        isFromAdmin: false,
+        timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
       },
       {
         id: "msg2",
-        userId: chatId.replace("chat", "user"),
-        adminId: "admin1",
+        sessionId: chatId,
+        sender: "hanie" as const,
         content: "Xin chào! Tôi có thể giúp gì cho bạn?",
-        timestamp: new Date(Date.now() - 3600000),
-        isRead: true,
-        isFromAdmin: true,
+        timestamp: new Date(Date.now() - 3600000).toISOString(),
       },
     ];
 
@@ -197,37 +142,32 @@ export const api = {
         specificMessages = [
           {
             id: "msg3",
-            userId: "user1",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Tôi muốn đặt lịch vào ngày mai cho dịch vụ làm móng",
-            timestamp: new Date(Date.now() - 1800000),
-            isRead: true,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1800000).toISOString(),
           },
           {
             id: "msg4",
-            userId: "user1",
-            adminId: "admin1",
+            sessionId: chatId,
+            sender: "hanie" as const,
             content:
               "Vâng, chúng tôi có thể sắp xếp. Bạn muốn đặt lịch vào thời gian nào?",
-            timestamp: new Date(Date.now() - 1700000),
-            isRead: true,
-            isFromAdmin: true,
+            timestamp: new Date(Date.now() - 1700000).toISOString(),
           },
           {
             id: "msg5",
-            userId: "user1",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Tôi muốn đặt vào 2 giờ chiều",
-            timestamp: new Date(Date.now() - 1600000),
-            isRead: false,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1600000).toISOString(),
           },
           {
             id: "msg6",
-            userId: "user1",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Và tôi cũng muốn biết giá của dịch vụ này",
-            timestamp: new Date(Date.now() - 1500000),
-            isRead: false,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1500000).toISOString(),
           },
         ];
         break;
@@ -235,28 +175,24 @@ export const api = {
         specificMessages = [
           {
             id: "msg3",
-            userId: "user2",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Tôi vừa hoàn thành dịch vụ tại salon của bạn",
-            timestamp: new Date(Date.now() - 1800000),
-            isRead: true,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1800000).toISOString(),
           },
           {
             id: "msg4",
-            userId: "user2",
-            adminId: "admin1",
+            sessionId: chatId,
+            sender: "hanie" as const,
             content: "Tuyệt vời! Bạn có hài lòng với dịch vụ không?",
-            timestamp: new Date(Date.now() - 1700000),
-            isRead: true,
-            isFromAdmin: true,
+            timestamp: new Date(Date.now() - 1700000).toISOString(),
           },
           {
             id: "msg5",
-            userId: "user2",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Rất hài lòng! Cảm ơn bạn rất nhiều!",
-            timestamp: new Date(Date.now() - 1600000),
-            isRead: true,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1600000).toISOString(),
           },
         ];
         break;
@@ -264,29 +200,25 @@ export const api = {
         specificMessages = [
           {
             id: "msg3",
-            userId: "user3",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Tôi đã đặt lịch vào thứ 5 tuần này",
-            timestamp: new Date(Date.now() - 1800000),
-            isRead: true,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1800000).toISOString(),
           },
           {
             id: "msg4",
-            userId: "user3",
-            adminId: "admin1",
+            sessionId: chatId,
+            sender: "hanie" as const,
             content:
               "Đúng rồi, chúng tôi đã xác nhận lịch hẹn của bạn vào 10 giờ sáng thứ 5.",
-            timestamp: new Date(Date.now() - 1700000),
-            isRead: true,
-            isFromAdmin: true,
+            timestamp: new Date(Date.now() - 1700000).toISOString(),
           },
           {
             id: "msg5",
-            userId: "user3",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Tôi có thể đổi lịch hẹn không?",
-            timestamp: new Date(Date.now() - 1600000),
-            isRead: false,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1600000).toISOString(),
           },
         ];
         break;
@@ -294,29 +226,25 @@ export const api = {
         specificMessages = [
           {
             id: "msg3",
-            userId: "user4",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Tôi vừa làm móng tại salon của bạn hôm qua",
-            timestamp: new Date(Date.now() - 1800000),
-            isRead: true,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1800000).toISOString(),
           },
           {
             id: "msg4",
-            userId: "user4",
-            adminId: "admin1",
+            sessionId: chatId,
+            sender: "hanie" as const,
             content:
               "Cảm ơn bạn đã ghé thăm! Bạn có hài lòng với dịch vụ không?",
-            timestamp: new Date(Date.now() - 1700000),
-            isRead: true,
-            isFromAdmin: true,
+            timestamp: new Date(Date.now() - 1700000).toISOString(),
           },
           {
             id: "msg5",
-            userId: "user4",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Dịch vụ của bạn thật tuyệt vời",
-            timestamp: new Date(Date.now() - 1600000),
-            isRead: true,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1600000).toISOString(),
           },
         ];
         break;
@@ -324,45 +252,39 @@ export const api = {
         specificMessages = [
           {
             id: "msg3",
-            userId: "user5",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Xin chào, tôi muốn biết thêm về các dịch vụ của bạn",
-            timestamp: new Date(Date.now() - 1800000),
-            isRead: true,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1800000).toISOString(),
           },
           {
             id: "msg4",
-            userId: "user5",
-            adminId: "admin1",
+            sessionId: chatId,
+            sender: "hanie" as const,
             content:
               "Chào bạn! Chúng tôi cung cấp nhiều dịch vụ như làm móng, mi và lông mày. Bạn quan tâm đến dịch vụ nào?",
-            timestamp: new Date(Date.now() - 1700000),
-            isRead: true,
-            isFromAdmin: true,
+            timestamp: new Date(Date.now() - 1700000).toISOString(),
           },
           {
             id: "msg5",
-            userId: "user5",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Tôi muốn hỏi về giá dịch vụ làm móng",
-            timestamp: new Date(Date.now() - 1600000),
-            isRead: false,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1600000).toISOString(),
           },
           {
             id: "msg6",
-            userId: "user5",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Và các gói combo có khuyến mãi không?",
-            timestamp: new Date(Date.now() - 1500000),
-            isRead: false,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1500000).toISOString(),
           },
           {
             id: "msg7",
-            userId: "user5",
+            sessionId: chatId,
+            sender: "user" as const,
             content: "Tôi muốn đặt lịch vào cuối tuần này",
-            timestamp: new Date(Date.now() - 1400000),
-            isRead: false,
-            isFromAdmin: false,
+            timestamp: new Date(Date.now() - 1400000).toISOString(),
           },
         ];
         break;
@@ -382,12 +304,10 @@ export const api = {
     await new Promise((resolve) => setTimeout(resolve, 300));
     return {
       id: `msg${Date.now()}`,
-      userId: chatId.replace("chat", "user"),
-      adminId: isFromAdmin ? "admin1" : undefined,
+      sessionId: chatId,
+      sender: isFromAdmin ? "hanie" as const : "user" as const,
       content,
-      timestamp: new Date(),
-      isRead: false,
-      isFromAdmin,
+      timestamp: new Date().toISOString(),
     };
   },
 

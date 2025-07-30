@@ -11,13 +11,13 @@ import {
   Box,
   Paper,
 } from "@mui/material";
-import type { ChatSession, Message } from "@/types/chat";
+import type { LegacyChatSession, Message } from "@/types/legacy";
 import { api } from "@/lib/api";
 import { formatDistanceToNow } from "date-fns";
 import { vi } from "date-fns/locale";
 
 export function ChatInterface() {
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [sessions, setSessions] = useState<LegacyChatSession[]>([]);
   const [selectedChat, setSelectedChat] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState("");
@@ -146,42 +146,45 @@ export function ChatInterface() {
             </CardHeader>
             <Divider />
             <CardContent className="flex-1 overflow-y-auto p-4 h-[calc(100vh-350px)]">
-              {messages.map((message) => (
-                <Box
-                  key={message.id}
-                  className={`flex mb-4 ${
-                    message.isFromAdmin ? "justify-end" : "justify-start"
-                  }`}
-                >
-                  <Paper
-                    elevation={1}
-                    className={`max-w-[80%] p-3 rounded-lg ${
-                      message.isFromAdmin
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted"
+              {messages.map((message) => {
+                const isFromAdmin = message.sender === 'hanie';
+                return (
+                  <Box
+                    key={message.id}
+                    className={`flex mb-4 ${
+                      isFromAdmin ? "justify-end" : "justify-start"
                     }`}
-                    sx={{
-                      bgcolor: message.isFromAdmin
-                        ? "primary.main"
-                        : "action.hover",
-                      color: message.isFromAdmin
-                        ? "primary.contrastText"
-                        : "text.primary",
-                    }}
                   >
-                    <Typography>{message.content}</Typography>
-                    <Typography
-                      variant="caption"
-                      sx={{ opacity: 0.7, display: "block", mt: 1 }}
+                    <Paper
+                      elevation={1}
+                      className={`max-w-[80%] p-3 rounded-lg ${
+                        isFromAdmin
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted"
+                      }`}
+                      sx={{
+                        bgcolor: isFromAdmin
+                          ? "primary.main"
+                          : "action.hover",
+                        color: isFromAdmin
+                          ? "primary.contrastText"
+                          : "text.primary",
+                      }}
                     >
-                      {formatDistanceToNow(new Date(message.timestamp), {
-                        addSuffix: true,
-                        locale: vi,
-                      })}
-                    </Typography>
-                  </Paper>
-                </Box>
-              ))}
+                      <Typography>{message.content}</Typography>
+                      <Typography
+                        variant="caption"
+                        sx={{ opacity: 0.7, display: "block", mt: 1 }}
+                      >
+                        {formatDistanceToNow(new Date(message.timestamp), {
+                          addSuffix: true,
+                          locale: vi,
+                        })}
+                      </Typography>
+                    </Paper>
+                  </Box>
+                );
+              })}
               <div ref={messagesEndRef} />
             </CardContent>
             <Box className="p-4 pt-0">
