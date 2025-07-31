@@ -24,6 +24,7 @@ import { useLogin } from "@/hooks/useAuth";
 import { useFormik } from "formik";
 import * as Yup from "yup";
 import { Button } from "@/components/common/button";
+import AuthRedirect from "@/components/common/AuthRedirect";
 
 interface LoginFormValues {
   phone: string;
@@ -76,21 +77,13 @@ export default function LoginPage() {
               : "Chào mừng bạn quay lại Hanie Studio!",
           severity: "success",
         });
-
-        // Redirect based on user role
-        const user = JSON.parse(localStorage.getItem("hanie_user") || "{}");
-        if (user.role === "admin") {
-          router.push("/admin");
-        } else {
-          router.push("/me");
-        }
-      } catch {
+      } catch (error: any) {
         setSnackbar({
           open: true,
           message:
             language === "en"
-              ? "Please check your credentials and try again"
-              : "Vui lòng kiểm tra thông tin đăng nhập và thử lại",
+              ? error?.response?.data?.message || "Please check your credentials and try again"
+              : error?.response?.data?.message || "Vui lòng kiểm tra thông tin đăng nhập và thử lại",
           severity: "error",
         });
       }
@@ -98,8 +91,9 @@ export default function LoginPage() {
   });
 
   return (
-    <Box className="flex flex-col min-h-screen justify-center">
-      <main className="flex-grow pt-24 bg-background text-accent flex flex-col justify-center">
+    <AuthRedirect>
+      <Box className="flex flex-col min-h-screen justify-center">
+        <main className="flex-grow pt-24 bg-background text-accent flex flex-col justify-center">
         <Box className="container-custom pb-8">
           <Box className="max-w-lg mx-auto">
             <Box className="text-center mb-4">
@@ -284,5 +278,6 @@ export default function LoginPage() {
         </Snackbar>
       </main>
     </Box>
+    </AuthRedirect>
   );
 }

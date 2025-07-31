@@ -1,4 +1,30 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/pages/api-reference/create-next-app).
+# Hanie Studio - Beauty Salon Booking System
+
+This is a [Next.js](https://nextjs.org) project for Hanie Studio, a beauty salon booking system with authentication and appointment management.
+
+## Features
+
+- **Authentication System**: Secure login/register with JWT tokens
+- **Booking System**: Multi-step booking process for beauty services
+- **User Management**: User profiles and booking history
+- **Admin Panel**: Admin interface for managing appointments and services
+- **Multi-language Support**: English and Vietnamese
+- **Responsive Design**: Mobile-friendly interface
+
+## Authentication Flow
+
+The application implements a secure authentication system with the following features:
+
+- **Protected Routes**: Booking pages require authentication
+- **Redirect After Login**: Users are redirected back to their original page after login
+- **Session Management**: JWT tokens with automatic refresh
+- **User Data Pre-fill**: Booking forms are pre-filled with user information
+
+### Authentication Components
+
+- `ProtectedRoute`: Wraps pages that require authentication
+- `AuthRedirect`: Prevents authenticated users from accessing login/register pages
+- `useAuth`: Custom hook for authentication state management
 
 ## Getting Started
 
@@ -16,13 +42,36 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-You can start editing the page by modifying `pages/index.tsx`. The page auto-updates as you edit the file.
+## API Routes
 
-[API routes](https://nextjs.org/docs/pages/building-your-application/routing/api-routes) can be accessed on [http://localhost:3000/api/hello](http://localhost:3000/api/hello). This endpoint can be edited in `pages/api/hello.ts`.
+The application includes the following API routes:
 
-The `pages/api` directory is mapped to `/api/*`. Files in this directory are treated as [API routes](https://nextjs.org/docs/pages/building-your-application/routing/api-routes) instead of React pages.
+- `/api/auth/login` - User login
+- `/api/auth/register` - User registration
+- `/api/auth/logout` - User logout
+- `/api/auth/me` - Get current user info
+- `/api/booking/create` - Create new booking
 
-This project uses [`next/font`](https://nextjs.org/docs/pages/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Project Structure
+
+```
+src/
+├── components/
+│   ├── common/
+│   │   ├── ProtectedRoute.tsx    # Authentication protection
+│   │   └── AuthRedirect.tsx      # Redirect authenticated users
+│   └── ...
+├── hooks/
+│   ├── useAuth.ts               # Authentication hooks
+│   └── useMe.ts                 # User data hook
+├── stores/
+│   ├── authStore.ts             # Authentication state
+│   └── useStore.ts              # Global state
+└── pages/
+    ├── booking/                 # Booking system
+    ├── login.tsx               # Login page
+    └── register.tsx            # Registration page
+```
 
 ## Learn More
 
@@ -30,8 +79,6 @@ To learn more about Next.js, take a look at the following resources:
 
 - [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
 - [Learn Next.js](https://nextjs.org/learn-pages-router) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
 ## Deploy on Vercel
 

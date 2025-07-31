@@ -1,7 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import type React from "react";
 import { useState, useEffect, useRef } from "react";
-import { useMutation } from "@tanstack/react-query";
 import { Button, TextField, Checkbox } from "@mui/material";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
@@ -13,38 +12,34 @@ import Link from "next/link";
 import { Check, AccessTime, CalendarMonth } from "@mui/icons-material";
 import { formatDuration } from "@/lib/utils";
 import Image from "next/image";
+import ProtectedRoute from "@/components/common/ProtectedRoute";
+import { useAuth } from "@/stores/authStore";
+import { useMe } from "@/hooks/useMe";
+import { useSlots, Slot } from "@/hooks/useSlots";
+import { useCreateBooking, convertSlotsToBookingDetails } from "@/hooks/useBooking";
+import { useCategories, getCategoryName, getCategoryDescription } from "@/hooks/useCategories";
+import SlotSelector from "@/components/SlotSelector";
 
 
-interface BookingData {
-  user_id: string;
-  booking_group_id: string | null;
-  details: Array<{
-    category_id: string;
-    slot_id: string;
-  }>;
-  customer_info: {
-    name: string;
-    phone: string;
-    email?: string;
-    notes?: string;
-  };
-}
 
 export default function BookingPage() {
   const [step, setStep] = useState(1);
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedSlots, setSelectedSlots] = useState<Slot[]>([]);
   const [totalDuration, setTotalDuration] = useState(0);
 
   // Reference to the steps section
   const stepsRef = useRef<HTMLDivElement>(null);
 
+  // Get authenticated user
+  const { user } = useAuth();
+  const { data: userData } = useMe();
+
   const {
     language,
     selectedDate,
     selectDate,
-    selectedTime,
-    selectTime,
     bookingDetails,
     updateBookingDetails,
     resetBooking,
@@ -52,8 +47,6 @@ export default function BookingPage() {
     language: "en" | "vi";
     selectedDate: Date | null;
     selectDate: (date: Date | null) => void;
-    selectedTime: string | null;
-    selectTime: (time: string) => void;
     bookingDetails: {
       name: string;
       phone: string;
@@ -64,6 +57,19 @@ export default function BookingPage() {
     resetBooking: () => void;
   };
 
+  // Fetch categories from database
+  const { data: categoriesData } = useCategories();
+
+  // Fetch slots for selected date (including disabled ones for better UX)
+  const { data: slotsData, isLoading: slotsLoading, error: slotsError } = useSlots({
+    date: selectedDate || new Date(),
+    includeInactive: true,
+    enabled: !!selectedDate
+  });
+
+  // Create booking mutation
+  const createBookingMutation = useCreateBooking();
+
   // Scroll to top of steps when step changes
   useEffect(() => {
     if (stepsRef.current) {
@@ -71,128 +77,67 @@ export default function BookingPage() {
     }
   }, [step]);
 
-  // Main service categories
-  const serviceCategories = [
-    {
-      id: "eyelash",
-      name: { en: "Eyelash Extensions", vi: "Nối Mi" },
-      description: {
-        en: "Enhance your eyes with our premium eyelash extensions. From classic to volume styles.",
-        vi: "Làm nổi bật đôi mắt của bạn với dịch vụ nối mi cao cấp. Từ kiểu classic đến volume.",
-      },
-      duration: 90,
-      image: "/images/services-eyelash.jpg",
-    },
-    {
-      id: "nails",
-      name: { en: "Nail Services", vi: "Dịch Vụ Móng" },
-      description: {
-        en: "Express your style with our creative nail designs and premium treatments.",
-        vi: "Thể hiện phong cách của bạn với các thiết kế móng sáng tạo và dịch vụ cao cấp.",
-      },
-      duration: 45,
-      image: "/images/services-nails.jpg",
-    },
-    {
-      id: "eyebrow",
-      name: { en: "Eyebrow Styling", vi: "Tạo Dáng Chân Mày" },
-      description: {
-        en: "Frame your face perfectly with our expert eyebrow shaping and styling services.",
-        vi: "Tạo khung cho khuôn mặt hoàn hảo với dịch vụ tạo dáng và định hình chân mày chuyên nghiệp.",
-      },
-      duration: 30,
-      image: "/images/services-eyebrow.jpg",
-    },
-  ];
-
-  // Calculate total price and duration when selected categories change
+  // Pre-fill booking details with user information
   useEffect(() => {
-    let duration = 0;
-
-    selectedCategories.forEach((categoryId) => {
-      const category = serviceCategories.find((c) => c.id === categoryId);
-      if (category) {
-        duration += category.duration;
-      }
-    });
-
-    setTotalDuration(duration);
-  }, [selectedCategories]);
-
-  // Available time slots
-  const timeSlots = [
-    "09:00",
-    "10:00",
-    "11:00",
-    "12:00",
-    "13:00",
-    "14:00",
-    "15:00",
-    "16:00",
-    "17:00",
-    "18:00",
-    "19:00",
-  ];
-
-  // Create booking mutation
-  const createBookingMutation = useMutation({
-    mutationFn: async (bookingData: BookingData) => {
-      const response = await fetch('/api/booking/create', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(bookingData),
+    if (userData && !bookingDetails.name && !bookingDetails.phone) {
+      updateBookingDetails({
+        name: userData.full_name || "",
+        phone: userData.phone || "",
       });
-      
-      if (!response.ok) {
-        throw new Error('Failed to create booking');
-      }
-      
-      return response.json();
-    },
-    onSuccess: () => {
-      setBookingSuccess(true);
-      resetBooking();
-    },
-  });
+    }
+  }, [userData, bookingDetails.name, bookingDetails.phone, updateBookingDetails]);
+
+  // Calculate total duration when categories change
+  useEffect(() => {
+    if (categoriesData?.categories) {
+      const duration = selectedCategories.reduce((total, categoryId) => {
+        const category = categoriesData.categories.find(cat => cat.id === categoryId);
+        return total + (category?.duration || 0);
+      }, 0);
+      setTotalDuration(duration);
+    }
+  }, [selectedCategories, categoriesData]);
+
+  // Handle slot selection
+  const handleSlotSelect = (slot: Slot) => {
+    setSelectedSlots(prev => [...prev, slot]);
+  };
+
+  const handleSlotDeselect = (slot: Slot) => {
+    setSelectedSlots(prev => prev.filter(s => s.slot_id !== slot.slot_id));
+  };
 
   // Handle form submission
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (selectedCategories.length === 0 || !selectedDate || !selectedTime) {
+    if (selectedCategories.length === 0 || selectedSlots.length === 0) {
       return;
     }
 
-    // Generate slot_id based on date and time
-    const slotId = generateSlotId(selectedDate, selectedTime);
-    
     // Prepare booking data for stored procedure
-    const bookingData: BookingData = {
-      user_id: "anonymous", // You might want to get this from auth context
-      booking_group_id: null,
-      details: selectedCategories.map(categoryId => ({
-        category_id: categoryId,
-        slot_id: slotId
-      })),
+    const bookingData = {
+      user_id: userData?.user_id || user?.id || "anonymous",
+      booking_group_id: undefined,
+      details: selectedCategories.flatMap(categoryId => 
+        convertSlotsToBookingDetails(selectedSlots, categoryId)
+      ),
       customer_info: {
-        name: bookingDetails.name,
-        phone: bookingDetails.phone,
-        email: bookingDetails.email,
+        name: bookingDetails.name || userData?.full_name || user?.fullName || "",
+        phone: bookingDetails.phone || userData?.phone || user?.phone || "",
+        email: bookingDetails.email || "",
         notes: bookingDetails.notes
       }
     };
 
-    createBookingMutation.mutate(bookingData);
-  };
-
-  // Generate slot_id from date and time
-  const generateSlotId = (date: Date, time: string): string => {
-    // This is a simplified version - you'll need to implement proper slot mapping
-    const dateStr = date.toISOString().split('T')[0];
-    const timeStr = time.replace(':', '');
-    return `${dateStr}-${timeStr}`;
+    createBookingMutation.mutate(bookingData, {
+      onSuccess: () => {
+        setBookingSuccess(true);
+        resetBooking();
+        setSelectedSlots([]);
+        setSelectedCategories([]);
+      }
+    });
   };
 
   // Toggle category selection
@@ -205,16 +150,17 @@ export default function BookingPage() {
   };
 
   // Disable past dates and Sundays
-  //   const disabledDays = (date: Date) => {
-  //     const today = new Date();
-  //     today.setHours(0, 0, 0, 0);
-  //     return date < today || date.getDay() === 0;
-  //   };
+  const disabledDays = (date: Date) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return date < today || date.getDay() === 0;
+  };
 
   if (bookingSuccess) {
     return (
-      <div className="flex flex-col min-h-screen">
-        <main className="flex-grow pt-24 bg-background text-foreground">
+      <ProtectedRoute>
+        <div className="flex flex-col min-h-screen">
+          <main className="flex-grow pt-24 bg-background text-foreground">
           <div className="container-custom py-20">
             <div className="max-w-md mx-auto text-center">
               <div className="w-20 h-20 bg-accent/20 rounded-full flex items-center justify-center mx-auto mb-6">
@@ -249,16 +195,18 @@ export default function BookingPage() {
               </div>
             </div>
           </div>
-        </main>
-      </div>
+          </main>
+        </div>
+      </ProtectedRoute>
     );
   }
 
   return (
-    <div className="flex flex-col min-h-screen">
-      <main className="flex-grow pt-24 bg-background text-foreground">
+    <ProtectedRoute>
+      <div className="flex flex-col min-h-screen">
+        <main className="flex-grow pt-24 bg-background text-foreground">
         <div className="container-custom py-16">
-          <div className="max-w-3xl mx-auto">
+          <div className="max-w-[1200px] mx-auto">
             <h1 className="heading-lg text-center mb-10">
               {translations.booking.title[language]}
             </h1>
@@ -340,7 +288,7 @@ export default function BookingPage() {
                     </h3>
                     <div className="space-y-2">
                       {selectedCategories.map((categoryId) => {
-                        const category = serviceCategories.find(
+                        const category = categoriesData?.categories.find(
                           (c) => c.id === categoryId
                         );
                         return category ? (
@@ -350,7 +298,7 @@ export default function BookingPage() {
                           >
                             <div>
                               <p className="font-medium">
-                                {category.name[language]}
+                                {getCategoryName(category, language)}
                               </p>
                               <p className="text-sm text-muted-foreground">
                                 {formatDuration(category.duration, language)}
@@ -373,57 +321,65 @@ export default function BookingPage() {
                   </div>
                 )}
 
-                {/* Services Selection */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                  {serviceCategories.map((category) => (
-                    <div
-                      key={category.id}
-                      className={`relative overflow-hidden rounded-lg border cursor-pointer transition-all ${
-                        selectedCategories.includes(category.id)
-                          ? "border-accent shadow-md"
-                          : " hover:border-accent/50"
-                      }`}
-                      onClick={() => toggleCategory(category.id)}
-                    >
-                      <div className="aspect-[4/3] relative">
-                        <Image
-                          src={category.image || "/placeholder.svg"}
-                          alt={category.name[language]}
-                          fill
-                          className="object-cover"
-                        />
-                        {selectedCategories.includes(category.id) && (
-                          <div className="absolute top-2 right-2 bg-accent text-white rounded-full p-1">
-                            <Check fontSize="small" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="p-4">
-                        <div className="flex items-start gap-3">
-                          <div className="pt-0.5">
-                            <Checkbox
-                              checked={selectedCategories.includes(category.id)}
-                              onChange={() => toggleCategory(category.id)}
-                              color="primary"
+                  {/* Services Selection */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                    {categoriesData?.categories ? (
+                      categoriesData.categories.map((category) => (
+                        <div
+                          key={category.id}
+                          className={`relative overflow-hidden rounded-lg border cursor-pointer transition-all ${
+                            selectedCategories.includes(category.id)
+                              ? "border-accent shadow-md"
+                              : " hover:border-accent/50"
+                          }`}
+                          onClick={() => toggleCategory(category.id)}
+                        >
+                          <div className="aspect-[4/3] relative">
+                            <Image
+                              src={category.image_url || "/placeholder.svg"}
+                              alt={getCategoryName(category, language)}
+                              fill
+                              className="object-cover"
                             />
+                            {selectedCategories.includes(category.id) && (
+                              <div className="absolute top-2 right-2 bg-accent text-white rounded-full p-1">
+                                <Check fontSize="small" />
+                              </div>
+                            )}
                           </div>
-                          <div>
-                            <h3 className="font-medium mb-1">
-                              {category.name[language]}
-                            </h3>
-                            <p className="text-sm text-muted-foreground mb-2">
-                              {category.description[language]}
-                            </p>
-                            <div className="flex justify-between">
-                              <p className="text-sm text-muted-foreground">
-                                {formatDuration(category.duration, language)}
-                              </p>
+                          <div className="p-4">
+                            <div className="flex items-start gap-3">
+                              <div className="pt-0.5">
+                                <Checkbox
+                                  checked={selectedCategories.includes(category.id)}
+                                  onChange={() => toggleCategory(category.id)}
+                                  color="primary"
+                                />
+                              </div>
+                              <div>
+                                <h3 className="font-medium mb-1">
+                                  {getCategoryName(category, language)}
+                                </h3>
+                                <p className="text-sm text-muted-foreground mb-2">
+                                  {getCategoryDescription(category, language)}
+                                </p>
+                                <div className="flex justify-between">
+                                  <p className="text-sm text-muted-foreground">
+                                    {formatDuration(category.duration, language)}
+                                  </p>
+                                </div>
+                              </div>
                             </div>
                           </div>
                         </div>
+                      ))
+                    ) : (
+                      <div className="col-span-3 text-center py-8">
+                        <p className="text-lg text-muted-foreground">
+                          Đang tải danh sách dịch vụ...
+                        </p>
                       </div>
-                    </div>
-                  ))}
+                    )}
                 </div>
 
                 <div className="flex justify-between">
@@ -442,55 +398,51 @@ export default function BookingPage() {
               </div>
             )}
 
-            {/* Step 2: Choose Date & Time */}
+            {/* Step 2: Select Date and Time */}
             {step === 2 && (
               <div>
-                <h2 className="heading-sm mb-6">
+                <h2 className="heading-sm mb-8 text-center">
                   {translations.booking.step2.title[language]}
                 </h2>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 mb-8 ">
                   {/* Date Selection */}
-                  <div className="bg-gradient-to-br from-accent/8 to-accent/15 rounded-xl p-6 border border-accent/25 shadow-sm">
-                    <div className="flex items-center gap-3 mb-4">
+                  <div className="bg-gradient-to-br from-accent/8 to-accent/15 rounded-2xl p-8 border border-accent/25 shadow-lg">
+                    <div className="flex items-center gap-4 mb-6">
                       <div className="w-12 h-12 bg-accent/20 rounded-xl flex items-center justify-center">
-                        <CalendarMonth className="text-accent" />
+                        <CalendarMonth className="text-accent text-xl" />
                       </div>
                       <div>
                         <h3 className="font-semibold text-xl text-foreground">
                           {translations.booking.step2.selectDate[language]}
                         </h3>
                         <p className="text-sm text-muted-foreground">
-                          {language === "en" 
-                            ? "Choose your preferred date for the appointment" 
-                            : "Chọn ngày bạn muốn đặt lịch hẹn"}
+                          Chọn ngày bạn muốn đặt lịch
                         </p>
                       </div>
                     </div>
-                    
+
                     <LocalizationProvider dateAdapter={AdapterDateFns}>
                       <DatePicker
                         value={selectedDate}
                         onChange={(date: Date | null) => selectDate(date)}
                         disablePast
-                        shouldDisableDate={(date: Date) => date.getDay() === 0}
+                        shouldDisableDate={disabledDays}
                         slotProps={{
                           textField: {
                             fullWidth: true,
                             variant: "outlined",
-                            placeholder: "MM/DD/YYYY",
                             sx: {
                               '& .MuiOutlinedInput-root': {
                                 backgroundColor: 'var(--background)',
-                                borderRadius: '12px',
-                                borderColor: 'var(--border)',
+                                borderRadius: '16px',
+                                fontSize: '1.1rem',
+                                padding: '12px 16px',
                                 '&:hover .MuiOutlinedInput-notchedOutline': {
                                   borderColor: 'var(--accent)',
-                                  borderWidth: '2px',
                                 },
                                 '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
                                   borderColor: 'var(--accent)',
-                                  borderWidth: '2px',
                                 },
                               },
                             },
@@ -498,142 +450,106 @@ export default function BookingPage() {
                         }}
                       />
                     </LocalizationProvider>
-                    
+
                     {selectedDate && (
-                      <div className="mt-4 p-4 bg-background rounded-lg border border-accent/30 shadow-sm">
-                        <p className="text-sm text-muted-foreground mb-2">
-                          {language === "en" ? "Selected Date" : "Ngày đã chọn"}
-                        </p>
-                        <p className="font-semibold text-accent text-lg">
-                          {selectedDate.toLocaleDateString(
-                            language === "en" ? "en-US" : "vi-VN",
-                            {
-                              weekday: "long",
-                              day: "numeric",
-                              month: "long",
-                              year: "numeric",
-                            }
-                          )}
+                      <div className="mt-4 p-4 bg-accent/10 rounded-xl">
+                        <p className="text-sm text-muted-foreground mb-1">Ngày đã chọn:</p>
+                        <p className="font-semibold text-accent">
+                          {selectedDate?.toLocaleDateString(language === "en" ? "en-US" : "vi-VN", {
+                            weekday: 'long',
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric'
+                          })}
                         </p>
                       </div>
                     )}
                   </div>
 
-                  {/* Time Selection */}
-                  <div className="bg-gradient-to-br from-accent/8 to-accent/15 rounded-xl p-6 border border-accent/25 shadow-sm">
-                    <div className="flex items-center gap-3 mb-4">
+                  {/* Time Slots */}
+                  <div className="w-[100%] bg-gradient-to-br from-accent/8 to-accent/15 rounded-2xl p-8 border border-accent/25 shadow-lg">
+                    <div className="flex items-center gap-4 mb-6">
                       <div className="w-12 h-12 bg-accent/20 rounded-xl flex items-center justify-center">
-                        <AccessTime className="text-accent" />
+                        <AccessTime className="text-accent text-xl" />
                       </div>
                       <div>
                         <h3 className="font-semibold text-xl text-foreground">
                           {translations.booking.step2.selectTime[language]}
                         </h3>
                         <p className="text-sm text-muted-foreground">
-                          {language === "en" 
-                            ? "Select your preferred time slot" 
-                            : "Chọn khung giờ bạn muốn"}
+                          Chọn khung giờ phù hợp với bạn
                         </p>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
-                      {timeSlots.map((time) => (
-                        <Button
-                          key={time}
-                          type="button"
-                          variant={
-                            selectedTime === time ? "contained" : "outlined"
-                          }
-                          onClick={() => selectTime(time)}
-                          sx={{
-                            borderRadius: '12px',
-                            padding: '14px 8px',
-                            fontSize: '14px',
-                            fontWeight: selectedTime === time ? 600 : 500,
-                            backgroundColor: selectedTime === time ? 'var(--accent)' : 'var(--background)',
-                            borderColor: selectedTime === time ? 'var(--accent)' : 'var(--border)',
-                            color: selectedTime === time ? 'white' : 'var(--foreground)',
-                            boxShadow: selectedTime === time ? '0 4px 12px rgba(0,0,0,0.15)' : 'none',
-                            '&:hover': {
-                              backgroundColor: selectedTime === time ? 'var(--accent)' : 'var(--accent)',
-                              borderColor: 'var(--accent)',
-                              color: 'white',
-                              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-                            },
-                            transition: 'all 0.2s ease-in-out',
-                          }}
-                        >
-                          {time}
-                        </Button>
-                      ))}
-                    </div>
+                    <SlotSelector
+                      slots={slotsData?.slots || []}
+                      selectedSlots={selectedSlots}
+                      onSlotSelect={handleSlotSelect}
+                      onSlotDeselect={handleSlotDeselect}
+                      isLoading={slotsLoading}
+                      error={slotsError?.message}
+                    />
 
-                    {selectedTime && (
-                      <div className="mt-4 p-4 bg-background rounded-lg border border-accent/30 shadow-sm">
-                        <p className="text-sm text-muted-foreground mb-2">
-                          {language === "en" ? "Selected Time" : "Giờ đã chọn"}
-                        </p>
-                        <p className="font-semibold text-accent text-lg">
-                          {selectedTime}
-                        </p>
-                      </div>
-                    )}
+                  
                   </div>
                 </div>
 
                 {/* Booking Summary Card */}
-                {selectedDate && selectedTime && (
-                  <div className="mb-8 bg-gradient-to-r from-accent/12 to-accent/8 rounded-xl p-6 border border-accent/25 shadow-sm">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center">
-                        <Check className="text-accent" fontSize="small" />
+                {selectedDate && selectedSlots.length > 0 && (
+                  <div className="mb-8 bg-gradient-to-r from-accent/12 to-accent/8 rounded-2xl p-8 border border-accent/25 shadow-lg">
+                    <div className="flex items-center gap-4 mb-6">
+                      <div className="w-12 h-12 bg-accent/20 rounded-xl flex items-center justify-center">
+                        <span className="text-accent font-bold text-xl">📋</span>
                       </div>
-                      <h3 className="font-semibold text-xl text-foreground">
-                        {language === "en" ? "Appointment Summary" : "Tóm Tắt Lịch Hẹn"}
-                      </h3>
+                      <div>
+                        <h3 className="font-semibold text-xl text-foreground">
+                          {translations.booking.summary.title[language]}
+                        </h3>
+                        <p className="text-sm text-muted-foreground">
+                          Xem lại thông tin đặt lịch của bạn
+                        </p>
+                      </div>
                     </div>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
-                        <CalendarMonth className="text-accent" fontSize="small" />
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                      <div className="flex items-center gap-4 p-6 bg-background rounded-xl border border-accent/20 shadow-sm">
+                        <div className="w-10 h-10 bg-accent/20 rounded-full flex items-center justify-center">
+                          <span className="text-accent font-bold text-lg">📅</span>
+                        </div>
                         <div>
-                          <p className="text-xs text-muted-foreground font-medium">
-                            {language === "en" ? "Date" : "Ngày"}
+                          <p className="text-sm text-muted-foreground font-medium mb-1">
+                            {translations.booking.summary.date[language]}
                           </p>
-                          <p className="font-semibold text-foreground">
-                            {selectedDate.toLocaleDateString(
-                              language === "en" ? "en-US" : "vi-VN",
-                              {
-                                weekday: "short",
-                                day: "numeric",
-                                month: "short",
-                                year: "numeric",
-                              }
-                            )}
+                          <p className="font-semibold text-foreground text-lg">
+                            {selectedDate?.toLocaleDateString(language === "en" ? "en-US" : "vi-VN")}
                           </p>
                         </div>
                       </div>
-                      
-                      <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
-                        <AccessTime className="text-accent" fontSize="small" />
+
+                      <div className="flex items-center gap-4 p-6 bg-background rounded-xl border border-accent/20 shadow-sm">
+                        <div className="w-10 h-10 bg-accent/20 rounded-full flex items-center justify-center">
+                          <span className="text-accent font-bold text-lg">⏰</span>
+                        </div>
                         <div>
-                          <p className="text-xs text-muted-foreground font-medium">
+                          <p className="text-sm text-muted-foreground font-medium mb-1">
                             {language === "en" ? "Time" : "Giờ"}
                           </p>
-                          <p className="font-semibold text-foreground">{selectedTime}</p>
+                          <p className="font-semibold text-foreground text-lg">
+                            {selectedSlots.map(slot => slot.formatted_time).join(', ')}
+                          </p>
                         </div>
                       </div>
                       
-                      <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
-                        <div className="w-6 h-6 bg-accent/20 rounded-full flex items-center justify-center">
-                          <span className="text-xs text-accent font-bold">⏱</span>
+                      <div className="flex items-center gap-4 p-6 bg-background rounded-xl border border-accent/20 shadow-sm">
+                        <div className="w-10 h-10 bg-accent/20 rounded-full flex items-center justify-center">
+                          <span className="text-accent font-bold text-lg">⏱</span>
                         </div>
                         <div>
-                          <p className="text-xs text-muted-foreground font-medium">
+                          <p className="text-sm text-muted-foreground font-medium mb-1">
                             {language === "en" ? "Duration" : "Thời gian"}
                           </p>
-                          <p className="font-semibold text-foreground">
+                          <p className="font-semibold text-foreground text-lg">
                             {formatDuration(totalDuration, language)}
                           </p>
                         </div>
@@ -643,14 +559,30 @@ export default function BookingPage() {
                 )}
 
                 <div className="flex justify-between">
-                  <Button variant="outlined" onClick={() => setStep(1)}>
+                  <Button 
+                    variant="outlined" 
+                    onClick={() => setStep(1)}
+                    sx={{
+                      borderRadius: 3,
+                      padding: '12px 24px',
+                      fontSize: '1rem',
+                      fontWeight: 600
+                    }}
+                  >
                     {translations.booking.buttons.back[language]}
                   </Button>
                   <Button
                     variant="contained"
                     color="primary"
                     onClick={() => setStep(3)}
-                    disabled={!selectedDate || !selectedTime}
+                    disabled={!selectedDate || selectedSlots.length === 0}
+                    sx={{
+                      borderRadius: 3,
+                      padding: '12px 32px',
+                      fontSize: '1rem',
+                      fontWeight: 600,
+                      boxShadow: 3
+                    }}
                   >
                     {translations.booking.buttons.continue[language]}
                   </Button>
@@ -783,7 +715,7 @@ export default function BookingPage() {
                   {/* Booking Summary */}
                   {selectedCategories.length > 0 &&
                     selectedDate &&
-                    selectedTime && (
+                    selectedSlots.length > 0 && (
                       <div className="bg-gradient-to-r from-accent/12 to-accent/8 rounded-xl p-6 border border-accent/25 shadow-sm mb-8">
                         <div className="flex items-center gap-3 mb-4">
                           <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center">
@@ -819,9 +751,11 @@ export default function BookingPage() {
                               <AccessTime className="text-accent" fontSize="small" />
                               <div>
                                 <p className="text-xs text-muted-foreground font-medium">
-                                  {translations.booking.summary.time[language]}
+                                  {language === "en" ? "Time" : "Giờ"}
                                 </p>
-                                <p className="font-semibold text-foreground">{selectedTime}</p>
+                                <p className="font-semibold text-foreground">
+                                  {selectedSlots.map(slot => slot.formatted_time).join(', ')}
+                                </p>
                               </div>
                             </div>
                             <div className="flex items-center gap-3 p-4 bg-background rounded-lg border border-accent/20 shadow-sm">
@@ -845,7 +779,7 @@ export default function BookingPage() {
                             </p>
                             <div className="space-y-2">
                               {selectedCategories.map((categoryId) => {
-                                const category = serviceCategories.find(
+                                const category = categoriesData?.categories.find(
                                   (c) => c.id === categoryId
                                 );
                                 return category ? (
@@ -859,7 +793,7 @@ export default function BookingPage() {
                                           {category.id.charAt(0).toUpperCase()}
                                         </span>
                                       </div>
-                                      <p className="font-medium text-foreground">{category.name[language]}</p>
+                                      <p className="font-medium text-foreground">{getCategoryName(category, language)}</p>
                                     </div>
                                   </div>
                                 ) : null;
@@ -924,5 +858,6 @@ export default function BookingPage() {
         </div>
       </main>
     </div>
+    </ProtectedRoute>
   );
 }

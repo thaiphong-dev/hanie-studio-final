@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 
 export const useLogin = () => {
   const queryClient = useQueryClient();
-  const { setAccessToken } = useAuth();
+  const { setAccessToken, setUser } = useAuth();
+  const router = useRouter();
+  
   return useMutation({
     mutationFn: async ({
       phone,
@@ -22,14 +24,32 @@ export const useLogin = () => {
       return res.data;
     },
     onSuccess: (data) => {
-      setAccessToken(data.accessToken);
+      setAccessToken(data.data.accessToken);
+      setUser(data.data.user);
       queryClient.invalidateQueries({ queryKey: ["me"] });
+      
+      // Check if there's a redirect path stored
+      const redirectPath = sessionStorage.getItem('redirectAfterLogin');
+      if (redirectPath) {
+        sessionStorage.removeItem('redirectAfterLogin');
+        router.push(redirectPath);
+      } else {
+        // Default redirect based on user role
+        const user = data.data.user;
+        if (user?.role === "admin") {
+          router.push("/admin");
+        } else {
+          router.push("/me");
+        }
+      }
     },
   });
 };
 
-export const useRegister = () =>
-  useMutation({
+export const useRegister = () => {
+  const router = useRouter();
+  
+  return useMutation({
     mutationFn: async ({
       phone,
       password,
@@ -46,17 +66,28 @@ export const useRegister = () =>
       });
       return res.data;
     },
+    onSuccess: (data) => {
+      // Redirect to login after successful registration
+      router.push("/login");
+    },
+    onError: (error: any) => {
+      // Handle registration errors
+      console.error("Registration error:", error);
+    },
   });
+};
 
 export function useLogout() {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const { clearUser } = useAuth();
 
   return useMutation({
     mutationFn: async () => {
       await axios.post("/api/auth/logout");
     },
     onSuccess: async () => {
+      clearUser();
       await queryClient.clear();
       router.push("/login");
     },

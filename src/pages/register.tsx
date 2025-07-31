@@ -24,6 +24,7 @@ import { useStore } from "@/stores/useStore";
 import { useRegister } from "@/hooks/useAuth";
 import { useFormik } from "formik";
 import * as Yup from "yup";
+import AuthRedirect from "@/components/common/AuthRedirect";
 
 interface RegisterFormValues {
   fullName: string;
@@ -90,14 +91,13 @@ export default function RegisterPage() {
               : "Đăng ký thành công. Tài khoản của bạn đã được tạo. Vui lòng đăng nhập.",
           severity: "success",
         });
-        setTimeout(() => router.push("/login"), 1500);
-      } catch {
+      } catch (error: any) {
         setSnackbar({
           open: true,
           message:
             language === "en"
-              ? "Registration failed. Please try again later."
-              : "Đăng ký thất bại. Vui lòng thử lại sau.",
+              ? error?.response?.data?.message || "Registration failed. Please try again later."
+              : error?.response?.data?.message || "Đăng ký thất bại. Vui lòng thử lại sau.",
           severity: "error",
         });
       }
@@ -105,8 +105,9 @@ export default function RegisterPage() {
   });
 
   return (
-    <Box className="flex flex-col min-h-screen">
-      <main className="flex-grow pt-24 bg-background text-accent">
+    <AuthRedirect>
+      <Box className="flex flex-col min-h-screen">
+        <main className="flex-grow pt-24 bg-background text-accent">
         <Box className="container-custom pb-8">
           <Box className="max-w-md mx-auto">
             <Box className="text-center mb-4">
@@ -312,5 +313,6 @@ export default function RegisterPage() {
         </Snackbar>
       </main>
     </Box>
+    </AuthRedirect>
   );
 }
