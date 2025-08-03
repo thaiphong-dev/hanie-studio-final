@@ -1,0 +1,1604 @@
+SP: admin_update_user_role
+
+DECLARE
+  v_admin_role TEXT;
+  v_old_role TEXT;
+  v_new_role_id INT;
+BEGIN
+  -- Kiểm tra xem người gọi có phải admin không
+  SELECT r.name INTO v_admin_role
+  FROM users u
+  JOIN roles r ON r.id = u.role_id
+  WHERE u.id = p_admin_user_id;
+
+  IF v_admin_role IS DISTINCT FROM 'admin' THEN
+    RAISE EXCEPTION 'Bạn không có quyền thực hiện thao tác này';
+  END IF;
+
+  -- Lấy vai trò hiện tại của user cần đổi
+  SELECT r.name INTO v_old_role
+  FROM users u
+  JOIN roles r ON r.id = u.role_id
+  WHERE u.id = p_target_user_id;
+
+  IF v_old_role IS NULL THEN
+    RAISE EXCEPTION 'Không tìm thấy người dùng với ID %', p_target_user_id;
+  END IF;
+
+  -- Lấy ID của role mới
+  SELECT id INTO v_new_role_id FROM roles WHERE name = p_new_role_name;
+
+  IF v_new_role_id IS NULL THEN
+    RAISE EXCEPTION 'Vai trò mới không hợp lệ: %', p_new_role_name;
+  END IF;
+
+  -- Cập nhật role cho user
+  UPDATE users
+  SET role_id = v_new_role_id,
+      updated_at = now()
+  WHERE id = p_target_user_id;
+
+  RETURN QUERY
+  SELECT 
+    p_target_user_id,
+    v_old_role,
+    p_new_role_name,
+    'Vai trò người dùng đã được cập nhật thành công';
+END;
+////////////////////////////////
+SP: apply_voucher_to_users
+
+BEGIN
+  INSERT INTO user_vouchers(user_id, voucher_id, is_used, created_at, updated_at)
+  SELECT id, voucher_id, false, NOW(), NOW()
+  FROM users
+  WHERE points >= min_points
+    AND id NOT IN (
+      SELECT user_id FROM user_vouchers WHERE voucher_id = voucher_id AND is_used = false
+    );
+END;
+
+///////////////////////////////
+SP: assign_voucher_to_user
+
+DECLARE
+    v_id UUID;
+BEGIN
+    SELECT id INTO v_id FROM public.vouchers WHERE code = p_voucher_code AND is_active = TRUE AND now() BETWEEN valid_from AND valid_to;
+    IF v_id IS NULL THEN
+        RETURN FALSE; -- voucher không tồn tại hoặc không hợp lệ
+    END IF;
+
+    -- Kiểm tra xem user đã có voucher chưa
+    IF EXISTS (SELECT 1 FROM public.user_vouchers WHERE user_id = p_user_id AND voucher_id = v_id) THEN
+        RETURN FALSE; -- đã có voucher rồi
+    END IF;
+
+    INSERT INTO public.user_vouchers (user_id, voucher_id, is_used, assigned_at)
+    VALUES (p_user_id, v_id, FALSE, now());
+
+    RETURN TRUE;
+END;
+////////////////////////////
+SP: auto_disable_reschedule_after_deadline
+
+DECLARE
+  v_setting JSONB;
+  v_deadline_minutes INTEGER;
+BEGIN
+  SELECT value INTO v_setting FROM settings WHERE key = 'booking';
+
+  v_deadline_minutes := COALESCE((v_setting->>'reschedule_deadline_minutes')::INTEGER, 60);
+
+  -- Tạm thời chỉ log hoặc update 1 cờ nếu bạn dùng client để disable đổi lịch
+  UPDATE appointments
+  SET status = 'locked'
+  WHERE status = 'pending'
+    AND scheduled_at - INTERVAL '1 minute' * v_deadline_minutes < now()
+    AND status != 'canceled';
+END;
+///////////////////////////////
+SP: cancel_appointment_fixed
+
+DECLARE
+    v_appointment_record RECORD;
+    v_detail_record RECORD;
+    updated_rows INTEGER;
+BEGIN
+    -- Get appointment information
+    SELECT * INTO v_appointment_record 
+    FROM appointments 
+    WHERE id = p_appointment_id;
+    
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Appointment not found: %', p_appointment_id;
+    END IF;
+    
+    -- Check if appointment can be cancelled (not completed)
+    IF v_appointment_record.status_id = 3 THEN -- Assuming 3 is completed status
+        RAISE EXCEPTION 'Cannot cancel completed appointment';
+    END IF;
+    
+    -- Free up slots for each detail
+    FOR v_detail_record IN 
+        SELECT slot_id 
+        FROM appointment_details 
+        WHERE appointment_id = p_appointment_id
+    LOOP
+        -- Decrease booked slots
+        UPDATE appointment_slots
+        SET 
+            booked_slots = GREATEST(booked_slots - 1, 0),
+            updated_at = NOW()
+        WHERE id = v_detail_record.slot_id;
+        
+        GET DIAGNOSTICS updated_rows = ROW_COUNT;
+        
+        IF updated_rows = 0 THEN
+            RAISE WARNING 'Failed to update slot: %', v_detail_record.slot_id;
+        END IF;
+    END LOOP;
+    
+    -- Update appointment status to cancelled (assuming 4 is cancelled status)
+    UPDATE appointments
+    SET 
+        status_id = 4,
+        updated_at = NOW()
+    WHERE id = p_appointment_id;
+    
+    RETURN TRUE;
+END;
+/////////////////////////////
+SP: change_password
+
+DECLARE
+  v_user users%ROWTYPE;
+BEGIN
+  SELECT * INTO v_user FROM public.users WHERE id = p_user_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'User not found';
+  END IF;
+
+  IF v_user.password_hash != crypt(p_old_password, v_user.password_hash) THEN
+    RETURN FALSE;
+  END IF;
+
+  UPDATE public.users
+  SET password_hash = crypt(p_new_password, gen_salt('bf')), updated_at = now()
+  WHERE id = p_user_id;
+
+  RETURN TRUE;
+END;
+
+/////////////////////////
+SP: check_voucher_valid_for_order
+
+DECLARE
+    v_min_spend INTEGER;
+    v_is_used BOOLEAN;
+    v_valid_from TIMESTAMPTZ;
+    v_valid_to TIMESTAMPTZ;
+    v_is_active BOOLEAN;
+BEGIN
+    SELECT v.min_spend, uv.is_used, v.valid_from, v.valid_to, v.is_active
+    INTO v_min_spend, v_is_used, v_valid_from, v_valid_to, v_is_active
+    FROM public.user_vouchers uv
+    JOIN public.vouchers v ON uv.voucher_id = v.id
+    WHERE uv.id = p_user_voucher_id;
+
+    IF v_is_used OR NOT v_is_active OR now() < v_valid_from OR now() > v_valid_to THEN
+        RETURN FALSE;
+    END IF;
+
+    IF p_order_amount < v_min_spend THEN
+        RETURN FALSE;
+    END IF;
+
+    RETURN TRUE;
+END;
+///////////////////////
+SP: cleanup_old_chat_sessions
+
+BEGIN
+    DELETE FROM public.chat_sessions cs
+    WHERE NOT EXISTS (
+        SELECT 1 FROM public.chat_messages cm
+        WHERE cm.session_id = cs.id
+        AND cm.sent_at > now() - INTERVAL '180 days'
+    );
+END;
+///////////////////////////
+SP: count_user_vouchers_by_status
+
+BEGIN
+  RETURN QUERY
+  SELECT
+    CASE 
+      WHEN uv.is_used = FALSE AND v.is_active = TRUE AND now() BETWEEN v.valid_from AND v.valid_to THEN 'active'
+      WHEN uv.is_used = TRUE THEN 'used'
+      WHEN uv.is_used = FALSE AND now() > v.valid_to THEN 'expired'
+      ELSE 'unknown'
+    END AS status,
+    COUNT(*)
+  FROM public.user_vouchers uv
+  JOIN public.vouchers v ON uv.voucher_id = v.id
+  WHERE uv.user_id = p_user_id
+  GROUP BY status;
+END;
+
+////////////////////////////
+SP: create_appointment_fixed
+
+DECLARE
+    v_appointment_id UUID := gen_random_uuid();
+    detail JSONB;
+    v_slot_id UUID;
+    v_category_id UUID;
+    v_slot_record RECORD;
+    v_working_session_record RECORD;
+    v_updated_rows INTEGER;
+BEGIN
+    -- Validate input parameters
+    IF p_user_id IS NULL THEN
+        RAISE EXCEPTION 'User ID is required';
+    END IF;
+    
+    IF p_details IS NULL OR jsonb_array_length(p_details) = 0 THEN
+        RAISE EXCEPTION 'At least one service detail is required';
+    END IF;
+    
+    -- Validate user exists and is active
+    IF NOT EXISTS (SELECT 1 FROM users WHERE id = p_user_id AND is_active = true) THEN
+        RAISE EXCEPTION 'User not found or inactive';
+    END IF;
+    
+    -- Insert appointment
+    INSERT INTO appointments(id, user_id, booking_group_id, status_id)
+    VALUES (
+        v_appointment_id,
+        p_user_id,
+        p_booking_group_id,
+        1 -- pending status
+    );
+    
+    -- Process each detail
+    FOR detail IN SELECT * FROM jsonb_array_elements(p_details) LOOP
+        -- Extract slot and category IDs
+        v_slot_id := (detail ->> 'slot_id')::UUID;
+        v_category_id := (detail ->> 'category_id')::UUID;
+        
+        -- Validate slot exists, is active, and is available
+        SELECT * INTO v_slot_record 
+        FROM appointment_slots 
+        WHERE id = v_slot_id;
+        
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Slot not found: %', v_slot_id;
+        END IF;
+        
+        -- Check if slot is active
+        IF v_slot_record.is_active = false THEN
+            RAISE EXCEPTION 'Slot % is disabled and cannot be booked', v_slot_id;
+        END IF;
+        
+        -- Check if slot is in the future (at least 1 hour from now to allow booking)
+        IF v_slot_record.slot_time <= (NOW() + INTERVAL '1 hour') THEN
+            RAISE EXCEPTION 'Cannot book slot within the next hour. Slot time: %, Current time: %', 
+                v_slot_record.slot_time, NOW();
+        END IF;
+        
+        -- Get working session info
+        SELECT * INTO v_working_session_record 
+        FROM working_sessions 
+        WHERE id = v_slot_record.working_session_id;
+        
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Working session not found for slot: %', v_slot_id;
+        END IF;
+        
+        -- Validate category exists
+        IF NOT EXISTS (SELECT 1 FROM categories WHERE id = v_category_id) THEN
+            RAISE EXCEPTION 'Category not found: %', v_category_id;
+        END IF;
+        
+        -- Check if slot is already full
+        IF v_slot_record.booked_slots >= v_working_session_record.max_bookings THEN
+            RAISE EXCEPTION 'Slot % is full. Current bookings: %, Max bookings: %', 
+                v_slot_id, v_slot_record.booked_slots, v_working_session_record.max_bookings;
+        END IF;
+        
+        -- Try to book the slot (atomic operation with additional checks)
+        UPDATE appointment_slots
+        SET 
+            booked_slots = booked_slots + 1,
+            updated_at = NOW()
+        WHERE id = v_slot_id
+        AND is_active = true
+        AND booked_slots < v_working_session_record.max_bookings;
+        
+        GET DIAGNOSTICS v_updated_rows = ROW_COUNT;
+        
+        IF v_updated_rows = 0 THEN
+            RAISE EXCEPTION 'Failed to book slot %. Slot may be disabled, full, or booked by another user', v_slot_id;
+        END IF;
+        
+        -- Insert appointment detail
+        INSERT INTO appointment_details(appointment_id, category_id, slot_id)
+        VALUES (
+            v_appointment_id,
+            v_category_id,
+            v_slot_id
+        );
+        
+        RAISE NOTICE 'Successfully booked slot % for appointment %', v_slot_id, v_appointment_id;
+    END LOOP;
+    
+    RETURN v_appointment_id;
+EXCEPTION
+    WHEN OTHERS THEN
+        -- Rollback the appointment creation if any error occurs
+        DELETE FROM appointments WHERE id = v_appointment_id;
+        RAISE;
+END;
+////////////////////////////
+SP: create_booking_group
+
+DECLARE
+  v_booking_group_id UUID;
+BEGIN
+  INSERT INTO booking_groups(user_id)
+  VALUES (p_user_id)
+  RETURNING id INTO v_booking_group_id;
+
+  RETURN v_booking_group_id;
+END;
+////////////////////////////
+SP: create_invoice_manual
+
+DECLARE
+  v_invoice_id UUID := gen_random_uuid();
+  v_total_amount INTEGER := 0;
+  v_discount_amount INTEGER := 0;
+  v_final_amount INTEGER := 0;
+  service JSONB;
+BEGIN
+  -- Tính tổng tiền dịch vụ
+  FOR service IN SELECT * FROM jsonb_array_elements(p_services) LOOP
+    v_total_amount := v_total_amount + (service ->> 'price')::INTEGER;
+  END LOOP;
+
+  -- Nếu có voucher thì lấy discount_amount
+  IF p_voucher_id IS NOT NULL THEN
+    SELECT discount_amount INTO v_discount_amount
+    FROM vouchers
+    WHERE id = p_voucher_id;
+
+    -- Cập nhật trạng thái voucher: đánh dấu là đã dùng
+    UPDATE vouchers
+    SET used_at = now(), used_by = p_user_id
+    WHERE id = p_voucher_id;
+  END IF;
+
+  -- Tính final_amount
+  v_final_amount := v_total_amount - v_discount_amount;
+
+  -- Tạo hóa đơn
+  INSERT INTO invoices(
+    id,
+    appointment_id,
+    user_id,
+    total_amount,
+    discount_amount,
+    final_amount,
+    voucher_id,
+    payment_method,
+    created_by
+  )
+  VALUES (
+    v_invoice_id,
+    p_appointment_id,
+    p_user_id,
+    v_total_amount,
+    v_discount_amount,
+    v_final_amount,
+    p_voucher_id,
+    p_payment_method,
+    p_created_by
+  );
+
+  -- Ghi từng dịch vụ
+  FOR service IN SELECT * FROM jsonb_array_elements(p_services) LOOP
+    INSERT INTO invoice_services(
+      invoice_id,
+      service_id,
+      price,
+      original_price,
+      note
+    )
+    VALUES (
+      v_invoice_id,
+      (service ->> 'service_id')::UUID,
+      (service ->> 'price')::INTEGER,
+      (service ->> 'original_price')::INTEGER,
+      service ->> 'note'
+    );
+  END LOOP;
+
+  RETURN v_invoice_id;
+END;
+////////////////////
+SP: create_invoices_for_group
+
+DECLARE
+  entry JSONB;
+  v_invoice_id UUID;
+  v_result JSONB := '[]'::JSONB;
+BEGIN
+  -- Lặp qua từng appointment trong group
+  FOR entry IN SELECT * FROM jsonb_array_elements(p_user_services) LOOP
+    v_invoice_id := create_invoice_manual(
+      (entry ->> 'appointment_id')::UUID,
+      (entry ->> 'user_id')::UUID,
+      entry -> 'services',
+      CASE WHEN (entry ? 'voucher_id') THEN (entry ->> 'voucher_id')::UUID ELSE NULL END,
+      entry ->> 'payment_method',
+      p_created_by
+    );
+
+    -- Push kết quả vào JSON trả về
+    v_result := v_result || jsonb_build_array(jsonb_build_object(
+      'appointment_id', entry ->> 'appointment_id',
+      'invoice_id', v_invoice_id
+    ));
+  END LOOP;
+
+  RETURN v_result;
+END;
+//////////////////////////////
+SP: create_next_quarter_slots
+
+DECLARE
+    next_quarter_start DATE;
+    slots_created INTEGER;
+BEGIN
+    -- Calculate next quarter start date
+    next_quarter_start := DATE_TRUNC('quarter', CURRENT_DATE + INTERVAL '3 months');
+    
+    -- Create slots for the next quarter
+    SELECT create_quarterly_appointment_slots(next_quarter_start) INTO slots_created;
+    
+    RAISE NOTICE 'Created % slots for next quarter starting from %', slots_created, next_quarter_start;
+    
+    RETURN slots_created;
+END;
+
+//////////////////////////////////
+SP: create_quarterly_appointment_slots
+
+DECLARE
+    working_session_record RECORD;
+    v_current_time TIME;
+    v_slot_time TIMESTAMP WITH TIME ZONE;
+    slot_id UUID;
+    v_max_bookings INTEGER;
+    v_current_date DATE;
+    end_date DATE;
+    slots_created INTEGER := 0;
+    total_slots INTEGER := 0;
+BEGIN
+    -- Calculate end date (3 months from start date)
+    end_date := start_date + INTERVAL '3 months';
+    v_current_date := start_date;
+    
+    -- Loop through all working sessions
+    FOR working_session_record IN 
+        SELECT id, start_time, end_time, max_bookings 
+        FROM working_sessions 
+        WHERE is_active = true
+    LOOP
+        -- Loop through each day for 3 months
+        WHILE v_current_date < end_date LOOP
+            -- Skip Sundays (day of week = 0)
+            IF EXTRACT(DOW FROM v_current_date) != 0 THEN
+                -- Start from the beginning of the working session
+                v_current_time := working_session_record.start_time;
+                v_max_bookings := working_session_record.max_bookings;
+                
+                -- Create slots for each hour within the working session
+                WHILE v_current_time < working_session_record.end_time LOOP
+                    -- Create timestamp for the slot
+                    v_slot_time := (v_current_date || ' ' || v_current_time::text)::TIMESTAMP WITH TIME ZONE;
+                    
+                    -- Check if slot already exists for this time and working session
+                    IF NOT EXISTS (
+                        SELECT 1 FROM appointment_slots 
+                        WHERE slot_time = v_slot_time 
+                        AND working_session_id = working_session_record.id
+                    ) THEN
+                        -- Generate new slot ID
+                        slot_id := gen_random_uuid();
+                        
+                        -- Insert the new slot
+                        INSERT INTO appointment_slots (
+                            id,
+                            slot_time,
+                            working_session_id,
+                            booked_slots,
+                            max_bookings,
+                            is_active,
+                            created_at,
+                            updated_at
+                        ) VALUES (
+                            slot_id,
+                            v_slot_time,
+                            working_session_record.id,
+                            0, -- No bookings initially
+                            v_max_bookings,
+                            true, -- Active by default
+                            NOW(),
+                            NOW()
+                        );
+                        
+                        slots_created := slots_created + 1;
+                    END IF;
+                    
+                    total_slots := total_slots + 1;
+                    
+                    -- Move to next hour
+                    v_current_time := v_current_time + INTERVAL '1 hour';
+                END LOOP;
+            END IF;
+            
+            -- Move to next day
+            v_current_date := v_current_date + INTERVAL '1 day';
+        END LOOP;
+        
+        -- Reset v_current_date for next working session
+        v_current_date := start_date;
+    END LOOP;
+    
+    RAISE NOTICE 'Created % new slots out of % total slots for 3 months starting from %', slots_created, total_slots, start_date;
+    
+    RETURN slots_created;
+END;
+////////////////////////////
+SP: create_voucher
+
+DECLARE
+  new_voucher_id UUID := gen_random_uuid();
+BEGIN
+  INSERT INTO vouchers (
+    id, code, name, description, discount_amount, discount_percent,
+    min_order_value, valid_from, valid_to, is_active, created_at
+  )
+  VALUES (
+    new_voucher_id, p_code, p_name, p_description, p_discount_amount, p_discount_percent,
+    p_min_order_value, p_valid_from, p_valid_to, p_is_active, NOW()
+  );
+  
+  RETURN new_voucher_id;
+END;
+////////////////////////
+SP: delete_cron_job
+
+BEGIN
+    PERFORM cron.unschedule(
+        (SELECT jobid FROM cron.job WHERE jobname = job_name)
+    );
+    RETURN TRUE;
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN FALSE;
+END;
+/////////////////
+SP: delete_refresh_token
+
+BEGIN
+  UPDATE public.refresh_tokens
+  SET revoked = true
+  WHERE token = p_token;
+END;
+///////////////////////////
+SP: disable_cron_job
+
+BEGIN
+    PERFORM cron.alter_job(
+        (SELECT jobid FROM cron.job WHERE jobname = job_name),
+        enabled := false
+    );
+    RETURN TRUE;
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN FALSE;
+END;
+//////////////////////////
+SP: disable_specific_slots
+
+DECLARE
+    updated_rows INTEGER;
+BEGIN
+    UPDATE appointment_slots 
+    SET 
+        is_active = false,
+        updated_at = NOW()
+    WHERE id = ANY(p_slot_ids);
+    
+    GET DIAGNOSTICS updated_rows = ROW_COUNT;
+    
+    RAISE NOTICE 'Disabled % slots', updated_rows;
+    
+    RETURN updated_rows;
+END;
+///////////////////////////
+SP: enable_cron_job
+
+BEGIN
+    PERFORM cron.alter_job(
+        (SELECT jobid FROM cron.job WHERE jobname = job_name),
+        enabled := true
+    );
+    RETURN TRUE;
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN FALSE;
+END;
+////////////////////////////////
+SP: enable_specific_slots
+
+DECLARE
+    updated_rows INTEGER;
+BEGIN
+    UPDATE appointment_slots 
+    SET 
+        is_active = true,
+        updated_at = NOW()
+    WHERE id = ANY(p_slot_ids);
+    
+    GET DIAGNOSTICS updated_rows = ROW_COUNT;
+    
+    RAISE NOTICE 'Enabled % slots', updated_rows;
+    
+    RETURN updated_rows;
+END;
+//////////////////////////
+SP: get_active_categories
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    c.id,
+    c.code,
+    c.name,
+    c.description,
+    c.duration,
+    c.image_url,
+    c.is_active,
+    c.sort_order,
+    c.created_at
+  FROM categories c
+  WHERE c.is_active = true
+  ORDER BY c.sort_order ASC, c.name->>'en' ASC;
+END;
+/////////////////
+SP: get_all_categories
+
+BEGIN
+  RETURN QUERY
+  SELECT c.id, c.code, c.name, c.created_at
+  FROM public.categories c
+  ORDER BY c.created_at DESC;
+END;
+///////////////////////
+SP: get_all_sessions_for_admin
+
+BEGIN
+    RETURN QUERY
+    SELECT
+        cs.id,
+        u.id,
+        u.phone,
+        p.full_name,
+        cs.created_at
+    FROM public.chat_sessions cs
+    LEFT JOIN public.users u ON cs.user_id = u.id
+    LEFT JOIN public.profiles p ON u.id = p.id
+    ORDER BY cs.created_at DESC
+    LIMIT p_limit OFFSET p_offset;
+END;
+///////////////////////////
+SP: get_all_slots_for_date
+
+BEGIN
+    RETURN QUERY
+    SELECT 
+        slots.id as slot_id,
+        slots.slot_time,
+        slots.working_session_id,
+        slots.booked_slots,
+        slots.max_bookings,
+        (slots.max_bookings - slots.booked_slots) as available_slots,
+        slots.is_active,
+        CASE 
+            WHEN slots.is_active = false THEN 'disabled'
+            WHEN slots.booked_slots >= slots.max_bookings THEN 'full'
+            ELSE 'available'
+        END as status
+    FROM appointment_slots slots
+    WHERE DATE(slots.slot_time) = target_date
+    ORDER BY slots.slot_time;
+END;
+/////////////////////////
+SP:get_all_user_profiles 
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    u.id,
+    p.full_name,
+    p.address,
+    p.avatar_url,
+    u.phone,
+    r.name AS role,
+    u.is_active,
+    u.points,
+    u.created_at
+  FROM users u
+  LEFT JOIN profiles p ON u.id = p.id
+  LEFT JOIN roles r ON u.role_id = r.id;
+END;
+//////////////////////////
+SP: get_appointment_details_fixed
+
+BEGIN
+    RETURN QUERY
+    SELECT 
+        a.id as appointment_id,
+        a.user_id,
+        a.status_id,
+        ad.slot_id,
+        slots.slot_time,
+        ad.category_id,
+        c.name as category_name,
+        CASE 
+            WHEN slots.is_active = false THEN 'disabled'
+            WHEN slots.booked_slots >= slots.max_bookings THEN 'full'
+            ELSE 'available'
+        END as slot_status,
+        a.created_at
+    FROM appointments a
+    JOIN appointment_details ad ON a.id = ad.appointment_id
+    JOIN appointment_slots slots ON ad.slot_id = slots.id
+    JOIN categories c ON ad.category_id = c.id
+    WHERE a.id = p_appointment_id
+    ORDER BY slots.slot_time;
+END;
+////////////////////////////
+SP: get_available_slots
+
+BEGIN
+    RETURN QUERY
+    SELECT 
+        slots.id as slot_id,
+        slots.slot_time,
+        slots.working_session_id,
+        slots.booked_slots,
+        slots.max_bookings,
+        (slots.max_bookings - slots.booked_slots) as available_slots,
+        slots.is_active
+    FROM appointment_slots slots
+    WHERE DATE(slots.slot_time) = target_date
+    AND slots.is_active = true
+    AND slots.booked_slots < slots.max_bookings
+    ORDER BY slots.slot_time;
+END;
+///////////////////////////
+SP:get_booking_peak_seasons
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    EXTRACT(MONTH FROM scheduled_at)::INT AS month,
+    COUNT(*) AS booking_count
+  FROM appointments
+  WHERE EXTRACT(YEAR FROM scheduled_at)::INT = p_year
+  GROUP BY EXTRACT(MONTH FROM scheduled_at)
+  ORDER BY booking_count DESC;
+END;
+///////////////////////////
+SP: get_category_by_id
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    c.id,
+    c.code,
+    c.name,
+    c.description,
+    c.duration,
+    c.image_url,
+    c.is_active,
+    c.sort_order,
+    c.created_at
+  FROM categories c
+  WHERE c.id = p_category_id AND c.is_active = true;
+END;
+//////////////////////////
+SP: get_customer_appointment_history
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    a.id,
+    a.scheduled_at,
+    s.status_name,
+    c.name AS category_name,
+    sl.slot_time
+  FROM appointments a
+  JOIN appointment_statuses s ON a.status_id = s.id
+  JOIN appointment_category_slot_links l ON a.id = l.appointment_id
+  JOIN categories c ON l.category_id = c.id
+  JOIN appointment_slots sl ON l.slot_id = sl.id
+  WHERE a.user_id = p_user_id
+ORDER BY a.scheduled_at DESC;
+END;
+///////////////////////////////
+sp: get_customer_point_history
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    id,
+    user_id,
+    change_amount,
+    reason,
+    created_at
+  FROM point_logs
+  WHERE user_id = p_user_id
+  ORDER BY created_at DESC;
+END;
+///////////////////////////
+sp: get_customer_profile
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    u.id,
+    p.full_name,
+    p.address,
+    p.avatar_url,
+    u.phone,
+    r.name AS role,
+    u.is_active,
+    u.points,
+    u.created_at
+  FROM users u
+  LEFT JOIN profiles p ON u.id = p.id
+  LEFT JOIN roles r ON u.role_id = r.id
+  WHERE u.id = p_user_id;
+END;
+    
+///////////////////////////////////////////
+sp: get_fixed_sessions
+
+WITH config AS (
+  SELECT
+    (settings ->> 'open_hour')::time AS open_hour,
+    (settings ->> 'close_hour')::time AS close_hour,
+    (settings ->> 'session_slots')::int AS max_slots
+  FROM (
+    SELECT jsonb_object_agg(key, value) AS settings
+    FROM public.settings
+    WHERE key IN ('open_hour', 'close_hour', 'session_slots')
+  ) AS s
+),
+sessions AS (
+  SELECT
+    generate_series(
+      (target_date || ' ' || c.open_hour)::timestamp,
+      (target_date || ' ' || c.close_hour)::timestamp,
+      interval '1 hour'
+    )::time AS session_time,
+    c.max_slots
+  FROM config c
+),
+appointments_count AS (
+  SELECT
+    date_trunc('hour', scheduled_at)::time AS session_time,
+    COUNT(*) AS used_slots
+  FROM appointments
+  WHERE date(scheduled_at) = target_date
+  GROUP BY 1
+)
+SELECT
+  s.session_time,
+  s.max_slots,
+  COALESCE(a.used_slots, 0) AS used_slots,
+  s.max_slots - COALESCE(a.used_slots, 0) AS available_slots
+FROM sessions s
+LEFT JOIN appointments_count a ON s.session_time = a.session_time
+ORDER BY s.session_time;
+/////////////////////////////////
+sp: get_flexible_available_slots
+
+WITH config AS (
+  SELECT
+    (settings ->> 'open_hour')::time AS open_hour,
+    (settings ->> 'close_hour')::time AS close_hour,
+    (settings ->> 'session_slots')::int AS max_slots
+  FROM (
+    SELECT jsonb_object_agg(key, value) AS settings
+    FROM public.settings
+    WHERE key IN ('open_hour', 'close_hour', 'session_slots')
+  ) AS s
+),
+time_slots AS (
+  SELECT 
+    generate_series(
+      (target_date || ' ' || c.open_hour)::timestamp,
+      (target_date || ' ' || c.close_hour)::timestamp - interval '15 min',
+      interval '15 min'
+    ) AS start_time,
+    c.max_slots
+  FROM config c
+),
+existing_appointments AS (
+  SELECT 
+    a.id,
+    date_trunc('minute', a.scheduled_at) AS start_time,
+    a.scheduled_at + (s.duration * interval '1 minute') AS end_time
+  FROM appointments a
+  JOIN services s ON a.service_id = s.id
+  WHERE date(a.scheduled_at) = target_date
+),
+slot_check AS (
+  SELECT 
+    t.start_time,
+    COUNT(e.*) FILTER (
+      WHERE e.start_time < t.start_time + (selected_duration * interval '1 minute')
+        AND e.end_time > t.start_time
+    ) AS conflict_count,
+    t.max_slots
+  FROM time_slots t
+  LEFT JOIN existing_appointments e ON
+    e.start_time < t.start_time + (selected_duration * interval '1 minute')
+    AND e.end_time > t.start_time
+  GROUP BY t.start_time, t.max_slots
+)
+SELECT 
+  start_time,
+  max_slots,
+  conflict_count,
+  (max_slots - conflict_count) AS available_slots
+FROM slot_check
+WHERE (max_slots - conflict_count) > 0
+ORDER BY start_time;
+//////////////////////////////
+sp: get_invoice_detail
+
+DECLARE
+  v_invoice JSONB;
+BEGIN
+  SELECT jsonb_build_object(
+    'invoice_id', i.id,
+    'appointment_id', i.appointment_id,
+    'user_id', i.user_id,
+    'total_amount', i.total_amount,
+    'discount_amount', i.discount_amount,
+    'final_amount', (i.total_amount - i.discount_amount),
+    'points_earned', i.points_earned,
+    'voucher_id', i.voucher_id,
+    'status', i.status,
+    'payment_method', i.payment_method,
+    'created_at', i.created_at,
+    'created_by', i.created_by,
+    'services', (
+      SELECT jsonb_agg(jsonb_build_object(
+        'service_id', s.service_id,
+        'price', s.price,
+        'original_price', s.original_price,
+        'note', s.note
+      ))
+      FROM invoice_services s
+      WHERE s.invoice_id = i.id
+    )
+  )
+  INTO v_invoice
+  FROM invoices i
+  WHERE i.id = p_invoice_id;
+
+  IF v_invoice IS NULL THEN
+    RAISE EXCEPTION 'Invoice % not found', p_invoice_id;
+  END IF;
+
+  RETURN v_invoice;
+END;
+/////////////////////////////////
+sp: get_messages_by_session
+
+BEGIN
+    RETURN QUERY
+    SELECT id, sender, sender_name, content, image_url, sent_at
+    FROM public.chat_messages
+    WHERE session_id = p_session_id
+    ORDER BY sent_at DESC
+    LIMIT p_limit OFFSET p_offset;
+END;
+
+//////////////////////////
+sp: get_monthly_booking_count
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    EXTRACT(MONTH FROM created_at)::INT AS month,
+    COUNT(*) AS total_bookings
+  FROM appointments
+  WHERE EXTRACT(YEAR FROM created_at) = p_year
+  GROUP BY month
+  ORDER BY month;
+END;
+//////////////////////////////
+sp: get_monthly_revenue_stats
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    EXTRACT(MONTH FROM created_at)::INT AS month,
+    SUM(amount) AS total_revenue
+  FROM invoices
+  WHERE EXTRACT(YEAR FROM created_at) = p_year
+  GROUP BY month
+  ORDER BY month;
+END;
+//////////////////////////////
+sp: get_quarterly_revenue_stats
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    EXTRACT(QUARTER FROM created_at)::INT AS quarter,
+    SUM(amount) AS total_revenue
+  FROM invoices
+  WHERE EXTRACT(YEAR FROM created_at) = p_year
+  GROUP BY quarter
+  ORDER BY quarter;
+END;
+////////////////////////////////
+sp: get_service_category_revenue
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    c.id,
+    c.name,
+    SUM(i.amount) AS total_revenue
+  FROM appointment_details ad
+  JOIN categories c ON ad.category_id = c.id
+  JOIN appointments a ON ad.appointment_id = a.id
+  JOIN invoices i ON i.appointment_id = a.id
+  WHERE a.created_at::DATE BETWEEN p_start_date AND p_end_date
+  GROUP BY c.id, c.name
+  ORDER BY total_revenue DESC;
+END;
+///////////////////////////
+sp: get_services
+
+BEGIN
+  RETURN QUERY
+  SELECT
+    s.id,
+    s.code,
+    s.name,
+    s.description,
+    s.price_min,
+    s.price_max,
+    s.duration,
+    s.image,
+    s.popular,
+    s.category_id,
+    c.code AS category_code,
+    s.created_at
+  FROM public.services s
+  JOIN public.categories c ON s.category_id = c.id
+  WHERE (
+    p_category_code IS NULL 
+    OR LOWER(p_category_code) = 'all' 
+    OR c.code = p_category_code
+  )
+  ORDER BY s.created_at DESC;
+END;
+//////////////////////// 
+sp: get_slot_statistics
+
+BEGIN
+    RETURN QUERY
+    SELECT 
+        COUNT(*) as total_slots,
+        COUNT(*) FILTER (WHERE is_active = true) as active_slots,
+        COUNT(*) FILTER (WHERE is_active = false) as inactive_slots,
+        SUM(booked_slots) as booked_slots,
+        SUM(max_bookings - booked_slots) FILTER (WHERE is_active = true AND booked_slots < max_bookings) as available_slots,
+        COUNT(*) FILTER (WHERE booked_slots >= max_bookings) as full_slots
+    FROM appointment_slots
+    WHERE DATE(slot_time) BETWEEN start_date AND end_date;
+END;
+////////////////////////////
+sp: get_top_services
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    c.id,
+    c.name,
+    COUNT(*) AS total_booked
+  FROM appointment_details ad
+  JOIN categories c ON ad.category_id = c.id
+  JOIN appointments a ON ad.appointment_id = a.id
+  WHERE a.created_at::DATE BETWEEN p_start_date AND p_end_date
+  GROUP BY c.id, c.name
+  ORDER BY total_booked DESC
+  LIMIT p_limit;
+END;
+///////////////////////////////////
+sp: get_user_appointments_fixed
+
+BEGIN
+    RETURN QUERY
+    SELECT DISTINCT
+        a.id as appointment_id,
+        a.status_id,
+        ast.status_name,
+        slots.slot_time,
+        c.name as category_name,
+        CASE 
+            WHEN slots.is_active = false THEN 'disabled'
+            WHEN slots.booked_slots >= slots.max_bookings THEN 'full'
+            ELSE 'available'
+        END as slot_status,
+        a.created_at
+    FROM appointments a
+    JOIN appointment_details ad ON a.id = ad.appointment_id
+    JOIN appointment_slots slots ON ad.slot_id = slots.id
+    JOIN categories c ON ad.category_id = c.id
+    JOIN appointment_statuses ast ON a.status_id = ast.id
+    WHERE a.user_id = p_user_id
+    ORDER BY slots.slot_time DESC;
+END;
+///////////////////////////
+sp: get_user_by_refresh_token
+
+DECLARE
+  v_user_id UUID;
+BEGIN
+  SELECT user_id INTO v_user_id
+  FROM public.refresh_tokens
+  WHERE token = p_token AND revoked = false AND expires_at > now()
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Invalid refresh token';
+  END IF;
+
+  RETURN v_user_id;
+END;
+//////////////////////// 
+sp: get_user_vouchers
+
+BEGIN
+    RETURN QUERY
+    SELECT
+      uv.id,
+      v.code,
+      v.description,
+      v.discount_amount,
+      v.discount_percent,
+      v.min_spend,
+      v.valid_from,
+      v.valid_to,
+      v.is_active,
+      uv.is_used,
+      uv.assigned_at,
+      uv.used_at
+    FROM public.user_vouchers uv
+    JOIN public.vouchers v ON uv.voucher_id = v.id
+    WHERE uv.user_id = p_user_id
+    AND (
+        (p_status = 'active' AND uv.is_used = FALSE AND v.is_active = TRUE AND now() BETWEEN v.valid_from AND v.valid_to)
+        OR (p_status = 'used' AND uv.is_used = TRUE)
+        OR (p_status = 'expired' AND uv.is_used = FALSE AND now() > v.valid_to)
+    );
+END;
+//////////////////////////
+sp: get_yearly_revenue_stats
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    EXTRACT(YEAR FROM created_at)::INT AS year,
+    SUM(amount) AS total_revenue
+  FROM invoices
+  GROUP BY year
+  ORDER BY year;
+END;
+//////////////////////////////
+sp: handle_invoice_paid
+
+BEGIN
+  -- Kiểm tra nếu status chuyển sang 'paid' và trước đó không phải 'paid'
+  IF NEW.status = 'paid' AND (OLD.status IS DISTINCT FROM 'paid' OR OLD.status IS NULL) THEN
+    UPDATE public.users
+    SET points = points + COALESCE(NEW.points_earned, (NEW.total_amount / 1000))
+    WHERE id = (
+      SELECT user_id
+      FROM public.appointments
+      WHERE id = NEW.appointment_id
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+///////////////////////////////
+sp: initialize_appointment_slots
+
+DECLARE
+    slots_created INTEGER;
+BEGIN
+    -- Create slots for the next 3 months
+    SELECT create_quarterly_appointment_slots(CURRENT_DATE) INTO slots_created;
+    
+    RAISE NOTICE 'Initialized appointment slots for the next 3 months. Created % slots', slots_created;
+    
+    RETURN slots_created;
+END;
+//////////////////////////
+sp: insert_refresh_token
+
+BEGIN
+  INSERT INTO public.refresh_tokens(user_id, token, expires_at)
+  VALUES (p_user_id, p_token, p_expire);
+END;
+///////////////////////////
+sp: list_cron_jobs
+
+BEGIN
+    RETURN QUERY
+    SELECT 
+        c.jobid,
+        c.schedule,
+        c.command,
+        c.active
+    FROM cron.job c
+    WHERE c.command LIKE '%slot%' OR c.command LIKE '%maintenance%'
+    ORDER BY c.jobid;
+END;
+////////////////////////////
+sp: login_user
+
+BEGIN
+  RETURN QUERY
+  SELECT 
+    u.id,
+    u.password_hash
+  FROM users u
+  WHERE u.phone = p_phone
+    AND u.is_active = TRUE;
+END;
+///////////////////
+sp: mark_voucher_used
+
+BEGIN
+    UPDATE public.user_vouchers
+    SET is_used = TRUE, used_at = now()
+    WHERE id = p_user_voucher_id AND is_used = FALSE;
+
+    IF FOUND THEN
+        RETURN TRUE;
+    ELSE
+        RETURN FALSE;
+    END IF;
+END;
+///////////////////////////
+sp: refresh_token
+
+DECLARE
+  v_user_id UUID;
+  v_new_access_token TEXT;
+  v_new_refresh_token TEXT;
+  v_expiry_seconds INTEGER := 900; -- 15 phút
+  v_refresh_expiry_seconds INTEGER := 604800; -- 7 ngày
+  v_now TIMESTAMPTZ := now();
+BEGIN
+  -- Kiểm tra token có tồn tại, chưa bị thu hồi và chưa hết hạn
+  SELECT user_id INTO v_user_id
+  FROM public.refresh_tokens
+  WHERE token = p_refresh_token
+    AND revoked = false
+    AND expires_at > v_now
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Invalid or expired refresh token';
+  END IF;
+
+  -- Sinh token mới (giả sử gọi hàm generate_token hoặc tự tạo chuỗi)
+  v_new_access_token := encode(gen_random_bytes(32), 'hex'); -- thay bằng JWT nếu bạn muốn
+  v_new_refresh_token := encode(gen_random_bytes(32), 'hex');
+
+  -- Cập nhật refresh token cũ thành revoked
+  UPDATE public.refresh_tokens
+  SET revoked = true
+  WHERE token = p_refresh_token;
+
+  -- Thêm refresh token mới
+  INSERT INTO public.refresh_tokens(user_id, token, expires_at)
+  VALUES (v_user_id, v_new_refresh_token, v_now + make_interval(secs => v_refresh_expiry_seconds));
+
+  -- Trả về token mới và thời gian sống access token
+  access_token := v_new_access_token;
+  refresh_token := v_new_refresh_token;
+  expires_in := v_expiry_seconds;
+
+  RETURN NEXT;
+END;
+///////////////////////////////////
+sp: register_user
+
+DECLARE
+  v_user_id UUID;
+  v_role_id INT;
+BEGIN
+  -- Kiểm tra trùng số điện thoại
+  IF EXISTS (SELECT 1 FROM users WHERE phone = p_phone) THEN
+    RAISE EXCEPTION 'Số điện thoại đã được đăng ký';
+  END IF;
+
+  -- Lấy role mặc định là customer
+  SELECT id INTO v_role_id FROM roles WHERE name = 'customer';
+
+  -- Tạo user
+  INSERT INTO users (phone, password_hash, role_id)
+  VALUES (p_phone, p_password_hash, v_role_id)
+  RETURNING id INTO v_user_id;
+
+  -- Tạo profile
+  INSERT INTO profiles (id, full_name, address)
+  VALUES (v_user_id, p_full_name, p_address);
+
+  RETURN v_user_id;
+END;
+//////////////////////////////
+sp: reschedule_appointment
+
+DECLARE
+  rec JSONB;
+  v_category_id UUID;
+  v_new_slot_id UUID;
+BEGIN
+  -- Giảm booked_slots của các slot hiện tại
+  UPDATE appointment_slots s
+  SET booked_slots = GREATEST(booked_slots - 1, 0),
+      updated_at = now()
+  FROM appointment_category_slot_links l
+  WHERE l.appointment_id = p_appointment_id AND l.slot_id = s.id;
+
+  -- Xóa các link cũ
+  DELETE FROM appointment_category_slot_links WHERE appointment_id = p_appointment_id;
+
+  -- Lặp qua từng object trong mảng JSON p_new_details
+  FOR rec IN SELECT * FROM jsonb_array_elements(p_new_details)
+  LOOP
+    v_category_id := rec->>'category_id';
+    v_new_slot_id := rec->>'new_slot_id';
+
+    -- Thêm liên kết mới
+    INSERT INTO appointment_category_slot_links(appointment_id, category_id, slot_id, created_at)
+    VALUES (p_appointment_id, v_category_id, v_new_slot_id, now());
+
+    -- Tăng booked_slots slot mới
+    UPDATE appointment_slots
+    SET booked_slots = booked_slots + 1,
+        updated_at = now()
+    WHERE id = v_new_slot_id;
+  END LOOP;
+
+  RETURN QUERY SELECT p_appointment_id, 'Lịch hẹn đã được đổi lịch thành công';
+END;
+//////////////////////////
+sp: schedule_quarterly_slot_creation
+
+DECLARE
+    next_quarter_start DATE;
+    slots_created INTEGER;
+BEGIN
+    -- Calculate next quarter start date
+    next_quarter_start := DATE_TRUNC('quarter', CURRENT_DATE + INTERVAL '3 months');
+    
+    -- Check if slots already exist for next quarter
+    IF EXISTS (
+        SELECT 1 FROM appointment_slots 
+        WHERE DATE(slot_time) >= next_quarter_start
+    ) THEN
+        RAISE NOTICE 'Slots for next quarter already exist, skipping creation';
+        RETURN 0;
+    END IF;
+    
+    -- Create slots for the next quarter
+    SELECT create_quarterly_appointment_slots(next_quarter_start) INTO slots_created;
+    
+    RAISE NOTICE 'Scheduled creation of % slots for next quarter starting from %', slots_created, next_quarter_start;
+    
+    RETURN slots_created;
+END;
+
+//////////////////////////////////
+sp: send_message
+
+BEGIN
+    INSERT INTO public.chat_messages(session_id, sender, sender_name, content, image_url)
+    VALUES (p_session_id, p_sender, p_sender_name, p_content, p_image_url);
+END;
+///////////////////////////
+sp: toggle_slots_status
+
+DECLARE
+    updated_rows INTEGER;
+    session_filter TEXT := '';
+BEGIN
+    -- Build working session filter if provided
+    IF p_working_session_ids IS NOT NULL AND array_length(p_working_session_ids, 1) > 0 THEN
+        session_filter := 'AND working_session_id = ANY($4)';
+    END IF;
+    
+    -- Update slots status
+    EXECUTE format('
+        UPDATE appointment_slots 
+        SET 
+            is_active = $3,
+            updated_at = NOW()
+        WHERE DATE(slot_time) BETWEEN $1 AND $2
+        %s
+    ', session_filter)
+    USING p_start_date, p_end_date, p_is_active, p_working_session_ids;
+    
+    GET DIAGNOSTICS updated_rows = ROW_COUNT;
+    
+    RAISE NOTICE 'Updated % slots status to % for date range % to %', 
+        updated_rows, 
+        CASE WHEN p_is_active THEN 'active' ELSE 'inactive' END,
+        p_start_date, 
+        p_end_date;
+    
+    RETURN updated_rows;
+END;
+////////////////////////
+sp: trigger_create_slots_on_working_session
+
+BEGIN
+    -- If a new working session is added, create slots for the next 3 months
+    IF TG_OP = 'INSERT' AND NEW.is_active = true THEN
+        PERFORM create_quarterly_appointment_slots(CURRENT_DATE);
+        RAISE NOTICE 'Trigger: Created slots for new working session: %', NEW.id;
+    END IF;
+    
+    RETURN NEW;
+END;
+////////////////////////////
+sp: trigger_update_slots_on_working_session
+
+BEGIN
+    -- If working session is deactivated, disable related slots
+    IF TG_OP = 'UPDATE' AND OLD.is_active = true AND NEW.is_active = false THEN
+        UPDATE appointment_slots 
+        SET 
+            is_active = false,
+            updated_at = NOW()
+        WHERE working_session_id = NEW.id
+        AND slot_time > NOW();
+        
+        RAISE NOTICE 'Trigger: Disabled future slots for deactivated working session: %', NEW.id;
+    END IF;
+    
+    -- If working session is reactivated, enable related slots
+    IF TG_OP = 'UPDATE' AND OLD.is_active = false AND NEW.is_active = true THEN
+        UPDATE appointment_slots 
+        SET 
+            is_active = true,
+            updated_at = NOW()
+        WHERE working_session_id = NEW.id
+        AND slot_time > NOW();
+        
+        RAISE NOTICE 'Trigger: Enabled future slots for reactivated working session: %', NEW.id;
+    END IF;
+    
+    RETURN NEW;
+END;
+////////////////////////////////
+sp: update_customer_status
+
+BEGIN
+  UPDATE users
+  SET is_active = p_is_active,
+      updated_at = now()
+  WHERE id = p_user_id;
+END;
+/////////////////////
+sp: update_expired_vouchers
+
+BEGIN
+  UPDATE public.vouchers
+  SET is_active = FALSE
+  WHERE is_active = TRUE AND valid_to < now();
+END;
+//////////////////////
+sp: validate_refresh_token
+
+DECLARE
+  v_user_id UUID;
+BEGIN
+  SELECT user_id INTO v_user_id
+  FROM public.refresh_tokens
+  WHERE token = p_refresh_token
+    AND revoked = false
+    AND expires_at > now()
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Invalid or expired refresh token';
+  END IF;
+
+  RETURN v_user_id;
+END;
+//////////////////////
+sp: validate_slot_for_booking
+
+DECLARE
+    v_slot_record RECORD;
+    v_working_session_record RECORD;
+BEGIN
+    -- Get slot information
+    SELECT * INTO v_slot_record 
+    FROM appointment_slots 
+    WHERE id = p_slot_id;
+    
+    IF NOT FOUND THEN
+        RETURN QUERY SELECT false, 'Slot not found'::TEXT, '{}'::JSONB;
+        RETURN;
+    END IF;
+    
+    -- Check if slot is active
+    IF v_slot_record.is_active = false THEN
+        RETURN QUERY SELECT false, 'Slot is disabled'::TEXT, to_jsonb(v_slot_record);
+        RETURN;
+    END IF;
+    
+    -- Check if slot is in the future (at least 1 hour from now to allow booking)
+    IF v_slot_record.slot_time <= (NOW() + INTERVAL '1 hour') THEN
+        RETURN QUERY SELECT false, 'Cannot book slot within the next hour'::TEXT, to_jsonb(v_slot_record);
+        RETURN;
+    END IF;
+    
+    -- Get working session info
+    SELECT * INTO v_working_session_record 
+    FROM working_sessions 
+    WHERE id = v_slot_record.working_session_id;
+    
+    IF NOT FOUND THEN
+        RETURN QUERY SELECT false, 'Working session not found'::TEXT, to_jsonb(v_slot_record);
+        RETURN;
+    END IF;
+    
+    -- Check if slot is full
+    IF v_slot_record.booked_slots >= v_working_session_record.max_bookings THEN
+        RETURN QUERY SELECT false, 'Slot is full'::TEXT, to_jsonb(v_slot_record);
+        RETURN;
+    END IF;
+    
+    -- Slot is valid
+    RETURN QUERY SELECT true, 'Slot is available'::TEXT, to_jsonb(v_slot_record);
+END;
+
+
+
+
+

@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import { useState, useEffect, Fragment } from "react";
+import { useState, useEffect } from "react";
 import {
   Button,
   TextField,
@@ -15,14 +15,24 @@ import {
   Tab,
   IconButton,
   Switch,
+  Skeleton,
+  List,
+  ListItem,
+  ListItemText,
+  ListItemIcon,
 } from "@mui/material";
 import {
   Person as UserIcon,
   Logout as LogOutIcon,
   Event as CalendarIcon,
   History as HistoryIcon,
-  CreditCard as CreditCardIcon,
   Edit as EditIcon,
+  Save as SaveIcon,
+  Cancel as CancelIcon,
+  LocalOffer as VoucherIcon,
+  TrendingUp as PointsIcon,
+  CheckCircle as CheckIcon,
+  Warning as WarningIcon,
 } from "@mui/icons-material";
 import { useStore } from "@/stores/useStore";
 import { formatCurrency } from "@/lib/utils";
@@ -30,137 +40,98 @@ import { useLogout } from "@/hooks/useAuth";
 import { useAuth } from "@/stores/authStore";
 import Link from "next/link";
 import { formatDate } from "@/components/utils/dateFornat";
-import BookingCard from "@/components/booking-card";
-
-interface Service {
-  id: string;
-  name: {
-    en: string;
-    vi: string;
-  };
-  price: {
-    min: number;
-  };
-  duration: number;
-}
-
-interface Appointment {
-  id: string;
-  date: string;
-  time: string;
-  services: Service[];
-  totalPrice: number;
-  totalDuration: number;
-  status: "confirmed" | "completed" | "pending" | "cancelled";
-}
-
-interface Profile {
-  fullName: string | undefined;
-  phone: string | undefined;
-}
+import { useUserProfile } from "@/hooks/useUserProfile";
+import { useUserAppointments } from "@/hooks/useUserAppointments";
+import { useUserPoints } from "@/hooks/useUserPoints";
+import { useUserVouchers } from "@/hooks/useUserVouchers";
+import UserAppointmentCard from "@/components/user-appointment-card";
+import { useRouter } from "next/router";
 
 export default function MyAccountPage() {
   const { language } = useStore();
   const { user } = useAuth();
+  const router = useRouter();
   const { mutateAsync: logout } = useLogout();
   const [activeTab, setActiveTab] = useState("upcoming");
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-
-  const [profile, setProfile] = useState<Profile>({
-    fullName: user?.fullName,
-    phone: user?.phone,
-  });
   const [isEditing, setIsEditing] = useState(false);
-  const [editedProfile, setEditedProfile] = useState<Profile>({ ...profile });
 
-  const mockAppointments: Appointment[] = [
-    {
-      id: "1",
-      date: "2025-04-10",
-      time: "14:00",
-      services: [
-        {
-          id: "anime-foxy",
-          name: { en: "Anime Foxy", vi: "Anime Foxy" },
-          price: { min: 300000 },
-          duration: 130,
-        },
-        {
-          id: "gel-polish",
-          name: { en: "Gel Polish", vi: "Sơn Gel" },
-          price: { min: 90000 },
-          duration: 45,
-        },
-      ],
-      totalPrice: 390000,
-      totalDuration: 175,
-      status: "confirmed",
-    },
-    {
-      id: "2",
-      date: "2025-03-25",
-      time: "10:00",
-      services: [
-        {
-          id: "classic-lua-han",
-          name: { en: "Classic Lụa Hàn", vi: "Classic Lụa Hàn" },
-          price: { min: 200000 },
-          duration: 90,
-        },
-      ],
-      totalPrice: 200000,
-      totalDuration: 90,
-      status: "completed",
-    },
-    {
-      id: "3",
-      date: "2025-05-15",
-      time: "16:30",
-      services: [
-        {
-          id: "ombre-brows",
-          name: { en: "Ombre Brows", vi: "Chân Mày Ombre" },
-          price: { min: 1800000 },
-          duration: 120,
-        },
-      ],
-      totalPrice: 1800000,
-      totalDuration: 120,
-      status: "pending",
-    },
-  ];
+  // Hooks for data fetching
+  const { profile, isLoading: profileLoading, updateProfile, isUpdating } = useUserProfile();
+  const { upcomingAppointments, pastAppointments, isLoading: appointmentsLoading } = useUserAppointments();
+  const { pointsHistory, isLoading: pointsLoading } = useUserPoints();
+  const { vouchers: activeVouchers, isLoading: vouchersLoading } = useUserVouchers('active');
+
+  // Form state for profile editing
+  const [editedProfile, setEditedProfile] = useState({
+    full_name: "",
+    address: "",
+  });
 
   useEffect(() => {
-    setAppointments(mockAppointments);
-  }, []);
+    if (profile) {
+      setEditedProfile({
+        full_name: profile.full_name || "",
+        address: profile.address || "",
+      });
+    }
+  }, [profile]);
+
+  // Redirect if not authenticated
+  useEffect(() => {
+    if (!user) {
+      router.push('/login');
+    }
+  }, [user, router]);
 
   const handleSaveProfile = () => {
-    setProfile(editedProfile);
+    updateProfile(editedProfile, {
+      onSuccess: () => {
+        setIsEditing(false);
+      },
+    });
+  };
+
+  const handleCancelEdit = () => {
+    setEditedProfile({
+      full_name: profile?.full_name || "",
+      address: profile?.address || "",
+    });
     setIsEditing(false);
   };
 
-  const handleCancelAppointment = (id: string) => {
-    setAppointments(
-      appointments.map((app) =>
-        app.id === id ? { ...app, status: "cancelled" } : app
-      )
-    );
+  const handleLogout = async () => {
+    await logout();
+    router.push("/");
   };
 
-  const filteredAppointments = appointments.filter((app) => {
-    if (activeTab === "upcoming") {
-      return ["confirmed", "pending"].includes(app.status);
-    } else if (activeTab === "past") {
-      return ["completed", "cancelled"].includes(app.status);
-    }
-    return true;
-  });
+  const handleCancelAppointment = (appointmentId: string) => {
+    // TODO: Implement cancel appointment functionality
+    console.log("Cancel appointment:", appointmentId);
+  };
+
+  if (!user) {
+    return null;
+  }
+
+  const getDisplayName = () => {
+    return profile?.full_name || user.phone || "User";
+  };
+
+  const getInitials = () => {
+    const name = getDisplayName();
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2);
+  };
 
   return (
     <Box className="flex flex-col min-h-screen">
       <main className="flex-grow pt-24 bg-background text-foreground">
         <Box className="container-custom py-16">
-          <Typography variant="h4" className="mb-10">
+          <Typography variant="h4" className="mb-10 font-bold">
             {language === "en" ? "My Account" : "Tài Khoản Của Tôi"}
           </Typography>
 
@@ -170,21 +141,45 @@ export default function MyAccountPage() {
               <Card className="backdrop-blur-sm border-accent/20 shadow-lg overflow-hidden">
                 <CardHeader className="pb-4">
                   <Box className="flex flex-col items-center text-center">
-                    <Avatar
-                      className="h-24 w-24 mb-4 border-4 border-background shadow-md"
-                      sx={{ bgcolor: "primary.main" }}
-                    >
-                      {(profile.fullName ?? "")
-                        .split(" ")
-                        .map((n) => n[0])
-                        .join("")}
-                    </Avatar>
-                    <Typography variant="h6">{profile.fullName}</Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {profile.phone}
-                    </Typography>
+                    {profileLoading ? (
+                      <Skeleton variant="circular" width={96} height={96} />
+                    ) : (
+                      <Avatar
+                        className="h-24 w-24 mb-4 border-4 border-background shadow-md"
+                        sx={{ bgcolor: "primary.main" }}
+                      >
+                        {getInitials()}
+                      </Avatar>
+                    )}
+                    
+                    {profileLoading ? (
+                      <Skeleton variant="text" width={150} height={32} />
+                    ) : (
+                      <Typography variant="h6" className="font-semibold">
+                        {getDisplayName()}
+                      </Typography>
+                    )}
+                    
+                    {profileLoading ? (
+                      <Skeleton variant="text" width={120} height={20} />
+                    ) : (
+                      <Typography variant="body2" color="text.secondary">
+                        {profile?.phone}
+                      </Typography>
+                    )}
+
+                    {/* Points Display */}
+                    {!profileLoading && profile?.points !== undefined && (
+                      <Box className="flex items-center gap-2 mt-3 p-2 bg-accent/10 rounded-lg">
+                        <PointsIcon className="text-accent" fontSize="small" />
+                        <Typography variant="body2" className="font-medium">
+                          {profile.points} {language === "en" ? "Points" : "Điểm"}
+                        </Typography>
+                      </Box>
+                    )}
                   </Box>
                 </CardHeader>
+                
                 <CardContent>
                   <Box className="space-y-1">
                     <Button
@@ -220,23 +215,31 @@ export default function MyAccountPage() {
                     </Button>
                     <Button
                       fullWidth
-                      variant={activeTab === "payment" ? "contained" : "text"}
-                      startIcon={<CreditCardIcon />}
-                      onClick={() => setActiveTab("payment")}
+                      variant={activeTab === "points" ? "contained" : "text"}
+                      startIcon={<PointsIcon />}
+                      onClick={() => setActiveTab("points")}
                       className="justify-start"
                     >
-                      {language === "en"
-                        ? "Payment Methods"
-                        : "Phương thức thanh toán"}
+                      {language === "en" ? "Points & Rewards" : "Điểm & Thưởng"}
+                    </Button>
+                    <Button
+                      fullWidth
+                      variant={activeTab === "vouchers" ? "contained" : "text"}
+                      startIcon={<VoucherIcon />}
+                      onClick={() => setActiveTab("vouchers")}
+                      className="justify-start"
+                    >
+                      {language === "en" ? "Vouchers" : "Mã giảm giá"}
                     </Button>
                   </Box>
                 </CardContent>
+                
                 <CardActions className="border-t pt-4">
                   <Button
                     fullWidth
                     variant="outlined"
                     startIcon={<LogOutIcon />}
-                    onClick={() => logout()}
+                    onClick={handleLogout}
                     className="justify-start text-muted-foreground"
                   >
                     {language === "en" ? "Sign Out" : "Đăng xuất"}
@@ -293,8 +296,12 @@ export default function MyAccountPage() {
                   value="profile"
                 />
                 <Tab
-                  label={language === "en" ? "Payment" : "Thanh toán"}
-                  value="payment"
+                  label={language === "en" ? "Points" : "Điểm"}
+                  value="points"
+                />
+                <Tab
+                  label={language === "en" ? "Vouchers" : "Mã giảm giá"}
+                  value="vouchers"
                 />
               </Tabs>
 
@@ -302,7 +309,7 @@ export default function MyAccountPage() {
               {activeTab === "upcoming" && (
                 <Box className="space-y-4">
                   <Box className="flex justify-between items-center">
-                    <Typography variant="h5">
+                    <Typography variant="h5" className="font-bold">
                       {language === "en"
                         ? "Upcoming Appointments"
                         : "Lịch hẹn sắp tới"}
@@ -319,15 +326,20 @@ export default function MyAccountPage() {
                     </Button>
                   </Box>
 
-                  {filteredAppointments.length > 0 ? (
+                  {appointmentsLoading ? (
                     <Box className="space-y-4">
-                      {filteredAppointments.map((appointment) => (
-                        <Fragment key={appointment.id}>
-                          <BookingCard
-                            appointment={appointment}
-                            handleCancelAppointment={handleCancelAppointment}
-                          />
-                        </Fragment>
+                      {[1, 2, 3].map((i) => (
+                        <Skeleton key={i} variant="rectangular" height={200} />
+                      ))}
+                    </Box>
+                  ) : upcomingAppointments.length > 0 ? (
+                    <Box className="space-y-4">
+                      {upcomingAppointments.map((appointment) => (
+                        <UserAppointmentCard
+                          key={appointment.appointment_id}
+                          appointment={appointment}
+                          onCancel={handleCancelAppointment}
+                        />
                       ))}
                     </Box>
                   ) : (
@@ -359,21 +371,25 @@ export default function MyAccountPage() {
               {/* Past Appointments */}
               {activeTab === "past" && (
                 <Box className="space-y-4">
-                  <Typography variant="h5">
+                  <Typography variant="h5" className="font-bold">
                     {language === "en"
                       ? "Past Appointments"
                       : "Lịch sử đặt lịch"}
                   </Typography>
 
-                  {filteredAppointments.length > 0 ? (
+                  {appointmentsLoading ? (
                     <Box className="space-y-4">
-                      {filteredAppointments.map((appointment) => (
-                        <Fragment key={appointment.id}>
-                          <BookingCard
-                            appointment={appointment}
-                            handleCancelAppointment={handleCancelAppointment}
-                          />
-                        </Fragment>
+                      {[1, 2, 3].map((i) => (
+                        <Skeleton key={i} variant="rectangular" height={200} />
+                      ))}
+                    </Box>
+                  ) : pastAppointments.length > 0 ? (
+                    <Box className="space-y-4">
+                      {pastAppointments.map((appointment) => (
+                        <UserAppointmentCard
+                          key={appointment.appointment_id}
+                          appointment={appointment}
+                        />
                       ))}
                     </Box>
                   ) : (
@@ -398,7 +414,7 @@ export default function MyAccountPage() {
                     <CardHeader
                       className="flex flex-row items-center justify-between bg-gradient-to-r from-accent/5 to-transparent"
                       title={
-                        <Typography variant="h6">
+                        <Typography variant="h6" className="font-bold">
                           {language === "en"
                             ? "Personal Information"
                             : "Thông tin cá nhân"}
@@ -412,69 +428,74 @@ export default function MyAccountPage() {
                         </Typography>
                       }
                       action={
-                        <IconButton
-                          onClick={() => setIsEditing(!isEditing)}
-                          size="small"
-                        >
+                        <Box className="flex gap-2">
                           {isEditing ? (
-                            language === "en" ? (
-                              "Cancel"
-                            ) : (
-                              "Hủy"
-                            )
+                            <>
+                              <IconButton
+                                onClick={handleSaveProfile}
+                                disabled={isUpdating}
+                                color="primary"
+                                size="small"
+                              >
+                                <SaveIcon />
+                              </IconButton>
+                              <IconButton
+                                onClick={handleCancelEdit}
+                                disabled={isUpdating}
+                                size="small"
+                              >
+                                <CancelIcon />
+                              </IconButton>
+                            </>
                           ) : (
-                            <EditIcon />
+                            <IconButton
+                              onClick={() => setIsEditing(true)}
+                              size="small"
+                            >
+                              <EditIcon />
+                            </IconButton>
                           )}
-                        </IconButton>
+                        </Box>
                       }
                     />
                     <CardContent className="space-y-4 pt-4">
-                      {isEditing ? (
+                      {profileLoading ? (
                         <Box className="space-y-4">
-                          <Box className="grid gap-4">
-                            <TextField
-                              fullWidth
-                              label={
-                                language === "en" ? "Full Name" : "Họ và tên"
-                              }
-                              value={editedProfile.fullName}
-                              onChange={(
-                                e: React.ChangeEvent<HTMLInputElement>
-                              ) =>
-                                setEditedProfile({
-                                  ...editedProfile,
-                                  fullName: e.target.value,
-                                })
-                              }
-                            />
-                            <TextField
-                              fullWidth
-                              label={
-                                language === "en"
-                                  ? "Phone Number"
-                                  : "Số điện thoại"
-                              }
-                              type="tel"
-                              value={editedProfile.phone}
-                              onChange={(
-                                e: React.ChangeEvent<HTMLInputElement>
-                              ) =>
-                                setEditedProfile({
-                                  ...editedProfile,
-                                  phone: e.target.value,
-                                })
-                              }
-                            />
-                          </Box>
-                          <Button
-                            onClick={handleSaveProfile}
-                            variant="contained"
-                            className="shadow-md"
-                          >
-                            {language === "en"
-                              ? "Save Changes"
-                              : "Lưu thay đổi"}
-                          </Button>
+                          <Skeleton variant="rectangular" height={56} />
+                          <Skeleton variant="rectangular" height={56} />
+                        </Box>
+                      ) : isEditing ? (
+                        <Box className="space-y-4">
+                          <TextField
+                            fullWidth
+                            label={
+                              language === "en" ? "Full Name" : "Họ và tên"
+                            }
+                            value={editedProfile.full_name}
+                            onChange={(e) =>
+                              setEditedProfile({
+                                ...editedProfile,
+                                full_name: e.target.value,
+                              })
+                            }
+                          />
+                          <TextField
+                            fullWidth
+                            label={
+                              language === "en"
+                                ? "Address"
+                                : "Địa chỉ"
+                            }
+                            value={editedProfile.address}
+                            onChange={(e) =>
+                              setEditedProfile({
+                                ...editedProfile,
+                                address: e.target.value,
+                              })
+                            }
+                            multiline
+                            rows={3}
+                          />
                         </Box>
                       ) : (
                         <Box className="space-y-4">
@@ -487,8 +508,8 @@ export default function MyAccountPage() {
                               >
                                 {language === "en" ? "Full Name" : "Họ và tên"}
                               </Typography>
-                              <Typography variant="body1">
-                                {profile.fullName}
+                              <Typography variant="body1" className="font-medium">
+                                {profile?.full_name || language === "en" ? "Not provided" : "Chưa cung cấp"}
                               </Typography>
                             </Box>
                             <Box className="p-4 rounded-lg bg-muted/20">
@@ -501,10 +522,22 @@ export default function MyAccountPage() {
                                   ? "Phone Number"
                                   : "Số điện thoại"}
                               </Typography>
-                              <Typography variant="body1">
-                                {profile.phone}
+                              <Typography variant="body1" className="font-medium">
+                                {profile?.phone}
                               </Typography>
                             </Box>
+                          </Box>
+                          <Box className="p-4 rounded-lg bg-muted/20">
+                            <Typography
+                              variant="body2"
+                              color="text.secondary"
+                              className="mb-1"
+                            >
+                              {language === "en" ? "Address" : "Địa chỉ"}
+                            </Typography>
+                            <Typography variant="body1" className="font-medium">
+                              {profile?.address || language === "en" ? "Not provided" : "Chưa cung cấp"}
+                            </Typography>
                           </Box>
                         </Box>
                       )}
@@ -514,7 +547,7 @@ export default function MyAccountPage() {
                   <Card className="backdrop-blur-sm border-accent/10 shadow-sm">
                     <CardHeader
                       title={
-                        <Typography variant="h6">
+                        <Typography variant="h6" className="font-bold">
                           {language === "en"
                             ? "Notification Preferences"
                             : "Tùy chọn thông báo"}
@@ -567,129 +600,167 @@ export default function MyAccountPage() {
                 </Box>
               )}
 
-              {/* Payment Methods */}
-              {activeTab === "payment" && (
+              {/* Points & Rewards */}
+              {activeTab === "points" && (
                 <Box className="space-y-6">
                   <Card className="backdrop-blur-sm border-accent/10 shadow-sm">
                     <CardHeader
                       title={
-                        <Typography variant="h6">
-                          {language === "en"
-                            ? "Payment Methods"
-                            : "Phương thức thanh toán"}
+                        <Typography variant="h6" className="font-bold">
+                          {language === "en" ? "Points & Rewards" : "Điểm & Thưởng"}
                         </Typography>
                       }
                       subheader={
                         <Typography variant="body2" color="text.secondary">
                           {language === "en"
-                            ? "Manage your payment methods"
-                            : "Quản lý phương thức thanh toán của bạn"}
+                            ? "Track your loyalty points and rewards"
+                            : "Theo dõi điểm tích lũy và phần thưởng của bạn"}
                         </Typography>
                       }
                     />
-                    <CardContent className="space-y-4">
-                      <Box className="rounded-lg border p-4 bg-muted/10 hover:bg-muted/20 transition-colors">
-                        <Box className="flex items-start justify-between">
-                          <Box className="flex items-center space-x-3">
-                            <Box className="flex h-10 w-14 items-center justify-center rounded-md border bg-background">
-                              <CreditCardIcon className="h-5 w-5 text-primary" />
-                            </Box>
-                            <Box>
-                              <Typography
-                                variant="body2"
-                                className="font-medium"
-                              >
-                                {language === "en"
-                                  ? "Cash Payment"
-                                  : "Thanh toán tiền mặt"}
-                              </Typography>
-                              <Typography
-                                variant="caption"
-                                color="text.secondary"
-                              >
-                                {language === "en"
-                                  ? "Pay at the salon"
-                                  : "Thanh toán tại salon"}
-                              </Typography>
-                            </Box>
-                          </Box>
-                          <Chip
-                            label={language === "en" ? "Default" : "Mặc định"}
-                            color="primary"
-                            size="small"
-                          />
+                    <CardContent>
+                      <Box className="text-center py-6">
+                        <Box className="inline-flex items-center justify-center w-20 h-20 bg-accent/10 rounded-full mb-4">
+                          <PointsIcon className="text-accent text-3xl" />
                         </Box>
+                        <Typography variant="h4" className="font-bold mb-2">
+                          {profile?.points || 0}
+                        </Typography>
+                        <Typography variant="body1" color="text.secondary">
+                          {language === "en" ? "Total Points" : "Tổng điểm"}
+                        </Typography>
                       </Box>
-
-                      <Button
-                        variant="outlined"
-                        fullWidth
-                        startIcon={<CreditCardIcon />}
-                        className="group hover:border-primary/50 transition-colors"
-                      >
-                        {language === "en"
-                          ? "Add payment method"
-                          : "Thêm phương thức thanh toán"}
-                      </Button>
                     </CardContent>
                   </Card>
 
                   <Card className="backdrop-blur-sm border-accent/10 shadow-sm">
                     <CardHeader
                       title={
-                        <Typography variant="h6">
-                          {language === "en"
-                            ? "Payment History"
-                            : "Lịch sử thanh toán"}
+                        <Typography variant="h6" className="font-bold">
+                          {language === "en" ? "Points History" : "Lịch sử điểm"}
                         </Typography>
                       }
                     />
                     <CardContent>
-                      <Box className="space-y-4">
-                        {filteredAppointments
-                          .filter((app) => app.status === "completed")
-                          .map((appointment) => (
-                            <Box
-                              key={appointment.id}
-                              className="flex justify-between items-center p-3 rounded-lg bg-muted/10 hover:bg-muted/20 transition-colors"
-                            >
-                              <Box>
-                                <Typography
-                                  variant="body1"
-                                  className="font-medium"
-                                >
-                                  {formatDate(appointment.date, language)}
-                                </Typography>
-                                <Typography
-                                  variant="body2"
-                                  color="text.secondary"
-                                >
-                                  {appointment.services
-                                    .map((s) => s.name[language])
-                                    .join(", ")}
-                                </Typography>
-                              </Box>
+                      {pointsLoading ? (
+                        <Box className="space-y-2">
+                          {[1, 2, 3].map((i) => (
+                            <Skeleton key={i} variant="rectangular" height={60} />
+                          ))}
+                        </Box>
+                      ) : pointsHistory && pointsHistory.length > 0 ? (
+                        <List>
+                          {pointsHistory.map((point) => (
+                            <ListItem key={point.id} className="border-b border-muted/20">
+                              <ListItemIcon>
+                                {point.change_amount > 0 ? (
+                                  <CheckIcon className="text-success" />
+                                ) : (
+                                  <WarningIcon className="text-warning" />
+                                )}
+                              </ListItemIcon>
+                              <ListItemText
+                                primary={point.reason}
+                                secondary={formatDate(point.created_at, language)}
+                              />
                               <Typography
                                 variant="body1"
-                                className="font-medium"
+                                className={`font-bold ${
+                                  point.change_amount > 0 ? 'text-success' : 'text-warning'
+                                }`}
                               >
-                                {formatCurrency(appointment.totalPrice)}
+                                {point.change_amount > 0 ? '+' : ''}{point.change_amount}
                               </Typography>
-                            </Box>
+                            </ListItem>
                           ))}
+                        </List>
+                      ) : (
+                        <Box className="text-center py-6">
+                          <Typography color="text.secondary">
+                            {language === "en"
+                              ? "No points history available"
+                              : "Không có lịch sử điểm"}
+                          </Typography>
+                        </Box>
+                      )}
+                    </CardContent>
+                  </Card>
+                </Box>
+              )}
 
-                        {filteredAppointments.filter(
-                          (app) => app.status === "completed"
-                        ).length === 0 && (
-                          <Box className="text-center py-6">
-                            <Typography color="text.secondary">
-                              {language === "en"
-                                ? "No payment history available"
-                                : "Không có lịch sử thanh toán"}
-                            </Typography>
-                          </Box>
-                        )}
-                      </Box>
+              {/* Vouchers */}
+              {activeTab === "vouchers" && (
+                <Box className="space-y-6">
+                  <Card className="backdrop-blur-sm border-accent/10 shadow-sm">
+                    <CardHeader
+                      title={
+                        <Typography variant="h6" className="font-bold">
+                          {language === "en" ? "Active Vouchers" : "Mã giảm giá hiện có"}
+                        </Typography>
+                      }
+                      subheader={
+                        <Typography variant="body2" color="text.secondary">
+                          {language === "en"
+                            ? "Your available discount vouchers"
+                            : "Các mã giảm giá có sẵn của bạn"}
+                        </Typography>
+                      }
+                    />
+                    <CardContent>
+                      {vouchersLoading ? (
+                        <Box className="space-y-4">
+                          {[1, 2, 3].map((i) => (
+                            <Skeleton key={i} variant="rectangular" height={120} />
+                          ))}
+                        </Box>
+                      ) : activeVouchers && activeVouchers.length > 0 ? (
+                        <Box className="space-y-4">
+                          {activeVouchers.map((voucher) => (
+                            <Card key={voucher.id} className="border-accent/20">
+                              <CardContent className="p-4">
+                                <Box className="flex justify-between items-start mb-3">
+                                  <Box>
+                                    <Typography variant="h6" className="font-bold">
+                                      {voucher.code}
+                                    </Typography>
+                                    <Typography variant="body2" color="text.secondary">
+                                      {voucher.description}
+                                    </Typography>
+                                  </Box>
+                                  <Chip
+                                    label={language === "en" ? "Active" : "Hiệu lực"}
+                                    color="success"
+                                    size="small"
+                                  />
+                                </Box>
+                                <Box className="space-y-2">
+                                  <Typography variant="body2">
+                                    {language === "en" ? "Discount" : "Giảm giá"}: {voucher.discount_amount > 0 
+                                      ? formatCurrency(voucher.discount_amount)
+                                      : `${voucher.discount_percent}%`
+                                    }
+                                  </Typography>
+                                  <Typography variant="body2" color="text.secondary">
+                                    {language === "en" ? "Min. spend" : "Chi tiêu tối thiểu"}: {formatCurrency(voucher.min_spend)}
+                                  </Typography>
+                                  <Typography variant="body2" color="text.secondary">
+                                    {language === "en" ? "Valid until" : "Hiệu lực đến"}: {formatDate(voucher.valid_to, language)}
+                                  </Typography>
+                                </Box>
+                              </CardContent>
+                            </Card>
+                          ))}
+                        </Box>
+                      ) : (
+                        <Box className="text-center py-6">
+                          <VoucherIcon className="h-12 w-12 text-muted-foreground mb-4 mx-auto" />
+                          <Typography color="text.secondary">
+                            {language === "en"
+                              ? "No active vouchers available"
+                              : "Không có mã giảm giá hiện có"}
+                          </Typography>
+                        </Box>
+                      )}
                     </CardContent>
                   </Card>
                 </Box>

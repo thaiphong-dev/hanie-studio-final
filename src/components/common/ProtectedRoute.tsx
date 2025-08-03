@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from 'next/router';
 import { useAuth } from '@/stores/authStore';
-import { useMe } from '@/hooks/useMe';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -12,48 +11,29 @@ export default function ProtectedRoute({
   children, 
   redirectTo = '/login' 
 }: ProtectedRouteProps) {
+  const { isAuthenticated, user } = useAuth();
   const router = useRouter();
-  const { accessToken } = useAuth();
-  const { isLoading, error } = useMe();
 
   useEffect(() => {
-    if (!isLoading && !accessToken) {
-      // Store the current path to redirect back after login
-      const currentPath = window.location.pathname + window.location.search;
-      if (currentPath !== '/login' && currentPath !== '/register') {
-        sessionStorage.setItem('redirectAfterLogin', currentPath);
-      }
-      router.push(redirectTo);
+    if (!isAuthenticated) {
+      // Save the current URL to redirect back after login
+      const currentPath = router.asPath;
+      const returnUrl = encodeURIComponent(currentPath);
+      router.push(`${redirectTo}?returnUrl=${returnUrl}`);
     }
-  }, [accessToken, isLoading, router, redirectTo]);
+  }, [isAuthenticated, router, redirectTo]);
 
-  // Show loading while checking authentication
-  if (isLoading) {
+  // Show loading or nothing while checking authentication
+  if (!isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-accent"></div>
-      </div>
-    );
-  }
-
-  // Show error if authentication failed
-  if (error && !accessToken) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <h2 className="text-xl font-semibold mb-2">Authentication Error</h2>
-          <p className="text-muted-foreground mb-4">Please log in to continue</p>
-          <button 
-            onClick={() => router.push('/login')}
-            className="px-4 py-2 bg-accent text-white rounded-lg hover:bg-accent/90"
-          >
-            Go to Login
-          </button>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
+          <p className="mt-4 text-gray-600">Đang kiểm tra quyền truy cập...</p>
         </div>
       </div>
     );
   }
 
-  // Render children if authenticated
   return <>{children}</>;
 } 

@@ -1,112 +1,118 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/stores/authStore";
-import { useEffect } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuthStore } from "@/stores/authStore";
+import { LoginCredentials, RegisterCredentials, AuthResponse, RegisterResponse, User } from "@/types/auth";
 import axios from "axios";
-import { useRouter } from "next/navigation";
 
+// API functions
+const authApi = {
+  login: async (credentials: LoginCredentials): Promise<AuthResponse> => {
+    const response = await axios.post("/api/auth/login", credentials);
+    return response.data;
+  },
+  
+  register: async (credentials: RegisterCredentials): Promise<RegisterResponse> => {
+    const response = await axios.post("/api/auth/register", credentials);
+    return response.data;
+  },
+  
+  logout: async (): Promise<void> => {
+    await axios.post("/api/auth/logout");
+  },
+  
+  refresh: async (): Promise<AuthResponse> => {
+    const response = await axios.post("/api/auth/refresh");
+    return response.data;
+  },
+  
+  me: async (): Promise<{ success: boolean; data: User }> => {
+    const response = await axios.get("/api/auth/me");
+    return response.data;
+  }
+};
+
+// Custom hooks
 export const useLogin = () => {
   const queryClient = useQueryClient();
-  const { setAccessToken, setUser } = useAuth();
-  const router = useRouter();
+  const { setUser, setAccessToken, setLoading } = useAuthStore();
   
   return useMutation({
-    mutationFn: async ({
-      phone,
-      password,
-    }: {
-      phone: string;
-      password: string;
-    }) => {
-      const res = await axios.post("/api/auth/login", {
-        phone,
-        password,
-      });
-      return res.data;
+    mutationFn: authApi.login,
+    onMutate: () => {
+      setLoading(true);
     },
     onSuccess: (data) => {
-      setAccessToken(data.data.accessToken);
       setUser(data.data.user);
+      setAccessToken(data.data.accessToken);
       queryClient.invalidateQueries({ queryKey: ["me"] });
-      
-      // Check if there's a redirect path stored
-      const redirectPath = sessionStorage.getItem('redirectAfterLogin');
-      if (redirectPath) {
-        sessionStorage.removeItem('redirectAfterLogin');
-        router.push(redirectPath);
-      } else {
-        // Default redirect based on user role
-        const user = data.data.user;
-        if (user?.role === "admin") {
-          router.push("/admin");
-        } else {
-          router.push("/me");
-        }
-      }
+    },
+    onError: (error) => {
+      console.error("Login error:", error);
+    },
+    onSettled: () => {
+      setLoading(false);
     },
   });
 };
 
 export const useRegister = () => {
-  const router = useRouter();
-  
   return useMutation({
-    mutationFn: async ({
-      phone,
-      password,
-      full_name,
-    }: {
-      phone: string;
-      password: string;
-      full_name: string;
-    }) => {
-      const res = await axios.post("/api/auth/register", {
-        phone,
-        password,
-        full_name,
-      });
-      return res.data;
-    },
-    onSuccess: (data) => {
-      // Redirect to login after successful registration
-      router.push("/login");
-    },
-    onError: (error: any) => {
-      // Handle registration errors
+    mutationFn: authApi.register,
+    onError: (error) => {
       console.error("Registration error:", error);
     },
   });
 };
 
-export function useLogout() {
+export const useLogout = () => {
   const queryClient = useQueryClient();
-  const router = useRouter();
-  const { clearUser } = useAuth();
+  const { clearUser, setLoading } = useAuthStore();
 
   return useMutation({
-    mutationFn: async () => {
-      await axios.post("/api/auth/logout");
+    mutationFn: authApi.logout,
+    onMutate: () => {
+      setLoading(true);
     },
     onSuccess: async () => {
       clearUser();
       await queryClient.clear();
-      router.push("/login");
+    },
+    onError: (error) => {
+      console.error("Logout error:", error);
+      // Force logout even if there's an error
+      clearUser();
+      queryClient.clear();
+    },
+    onSettled: () => {
+      setLoading(false);
     },
   });
-}
+};
 
-// Tự động refresh token (nếu muốn gọi ở layout hoặc client.ts)
-export function useAutoRefreshToken(token: string | undefined) {
-  useEffect(() => {
-    if (token && token.length > 0) {
-      const interval = setInterval(async () => {
-        try {
-          await axios.post("/api/auth/refresh");
-        } catch (error) {
-          console.error("Refresh token failed:", error);
-        }
-      }, 1000 * 60 * 10); // mỗi 10 phút
-      return () => clearInterval(interval);
-    }
-    return;
-  }, [token]);
-}
+export const useRefreshToken = () => {
+  const { setUser, setAccessToken } = useAuthStore();
+  
+  return useMutation({
+    mutationFn: authApi.refresh,
+    onSuccess: (data) => {
+      setAccessToken(data.data.accessToken);
+      if (data.data.user) {
+        setUser(data.data.user);
+      }
+    },
+    onError: (error) => {
+      console.error("Token refresh failed:", error);
+    },
+  });
+};
+
+export const useMe = () => {
+  const { accessToken } = useAuthStore();
+  
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: authApi.me,
+    enabled: !!accessToken,
+    retry: false,
+    staleTime: 5 * 60 * 1000, // 5 minutes
+  });
+};

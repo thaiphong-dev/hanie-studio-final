@@ -1,20 +1,52 @@
 import jwt, { SignOptions } from "jsonwebtoken";
 import { serialize } from "cookie";
 import type { StringValue } from "ms";
+import crypto from "crypto";
 
-const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET!;
-const REFRESH_TOKEN_EXPIRES_IN = 7 * 24 * 60 * 60; // 7 ngày
+const JWT_SECRET = process.env.JWT_SECRET || "your-secret-key-change-in-production";
+const REFRESH_TOKEN_SECRET = process.env.REFRESH_TOKEN_SECRET || "your-refresh-secret-key-change-in-production";
 
-export function signAccessToken(userId: string) {
-  return jwt.sign({ userId }, ACCESS_TOKEN_SECRET, { expiresIn: "15m" });
+if (!JWT_SECRET || JWT_SECRET === "your-secret-key-change-in-production") {
+  console.warn("⚠️  Warning: Using default JWT_SECRET. Please set a secure secret in production.");
 }
 
-export function signRefreshToken() {
-  // Refresh token không nhất thiết phải là JWT, có thể random string
-  // Dùng crypto để tạo token an toàn
-  return [...Array(64)]
-    .map(() => Math.floor(Math.random() * 16).toString(16))
-    .join("");
+if (!REFRESH_TOKEN_SECRET || REFRESH_TOKEN_SECRET === "your-refresh-secret-key-change-in-production") {
+  console.warn("⚠️  Warning: Using default REFRESH_TOKEN_SECRET. Please set a secure secret in production.");
+}
+
+export interface JWTPayload {
+  sub: string; // user ID
+  role?: string;
+  iat?: number;
+  exp?: number;
+}
+
+export function jwtSign(
+  payload: JWTPayload,
+  expiresIn: StringValue = "15m",
+  secret: string = JWT_SECRET
+): string {
+  const options: SignOptions = { 
+    expiresIn,
+    issuer: "hanie-studio",
+    audience: "hanie-studio-users"
+  };
+  return jwt.sign(payload, secret, options);
+}
+
+export function jwtVerify(token: string, secret: string = JWT_SECRET): JWTPayload {
+  try {
+    return jwt.verify(token, secret, {
+      issuer: "hanie-studio",
+      audience: "hanie-studio-users"
+    }) as JWTPayload;
+  } catch (error) {
+    throw new Error(`Token verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+  }
+}
+
+export function generateRefreshToken(): string {
+  return crypto.randomBytes(64).toString('hex');
 }
 
 export function serializeRefreshTokenCookie(token: string) {
@@ -23,22 +55,17 @@ export function serializeRefreshTokenCookie(token: string) {
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: REFRESH_TOKEN_EXPIRES_IN,
+    maxAge: 30 * 24 * 60 * 60, // 30 days
   });
 }
 
-const SECRET = process.env.JWT_SECRET || "secret_key";
-
-if (!SECRET) {
-  throw new Error("Missing JWT_SECRET in environment variables");
-}
-export function jwtSign(
-  payload: string | object | Buffer,
-  expiresIn: StringValue = "15m"
-): string {
-  const options: SignOptions = { expiresIn };
-  return jwt.sign(payload, SECRET, options);
-}
-export function jwtVerify(token: string) {
-  return jwt.verify(token, SECRET) as unknown;
+export function clearRefreshTokenCookie() {
+  return serialize("refresh_token", "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+    expires: new Date(0),
+  });
 }

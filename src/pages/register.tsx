@@ -1,318 +1,260 @@
-import React, { useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  Button,
-  TextField,
-  Checkbox,
-  FormControlLabel,
-  Typography,
-  Box,
-  Alert,
-  Divider,
-  IconButton,
-  Snackbar,
-  CircularProgress,
-} from "@mui/material";
-import {
-  Visibility,
-  VisibilityOff,
-  Facebook,
-  Instagram,
-} from "@mui/icons-material";
-import { useStore } from "@/stores/useStore";
-import { useRegister } from "@/hooks/useAuth";
-import { useFormik } from "formik";
-import * as Yup from "yup";
-import AuthRedirect from "@/components/common/AuthRedirect";
+'use client';
 
-interface RegisterFormValues {
-  fullName: string;
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/router';
+import Link from 'next/link';
+import { useRegister } from '@/hooks/useAuth';
+import { useAuth } from '@/stores/authStore';
+import { Eye, EyeOff, Phone, Lock, User, MapPin } from 'lucide-react';
+
+// Types
+interface RegisterFormData {
   phone: string;
   password: string;
-  confirmPassword: string;
-  agreeTerms: boolean;
+  full_name: string;
+  address: string;
 }
 
-// Validation schema
-const validationSchema = Yup.object({
-  fullName: Yup.string()
-    .required("Full name is required")
-    .min(2, "Full name must be at least 2 characters"),
-  phone: Yup.string()
-    .required("Phone number is required")
-    .matches(/^[0-9]+$/, "Phone number must contain only digits")
-    .min(10, "Phone number must be at least 10 digits"),
-  password: Yup.string()
-    .required("Password is required")
-    .min(6, "Password must be at least 6 characters"),
-  confirmPassword: Yup.string()
-    .required("Please confirm your password")
-    .oneOf([Yup.ref("password")], "Passwords must match"),
-  agreeTerms: Yup.boolean().oneOf(
-    [true],
-    "You must agree to the terms and conditions"
-  ),
-});
+// Components
+const Logo = () => (
+  <div className="flex justify-center">
+    <img
+      className="h-12 w-auto"
+      src="/hanie-logo.png"
+      alt="Hanie Studio"
+    />
+  </div>
+);
 
+const FormField = ({ 
+  label, 
+  type, 
+  name, 
+  value, 
+  onChange, 
+  placeholder, 
+  icon: Icon,
+  required = false,
+  showPasswordToggle = false,
+  onTogglePassword
+}: {
+  label: string;
+  type: string;
+  name: string;
+  value: string;
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  placeholder: string;
+  icon: React.ComponentType<{ className?: string }>;
+  required?: boolean;
+  showPasswordToggle?: boolean;
+  onTogglePassword?: () => void;
+}) => (
+  <div>
+    <label htmlFor={name} className="block text-sm font-medium text-gray-700">
+      {label}
+    </label>
+    <div className="mt-1 relative">
+      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+        <Icon className="h-5 w-5 text-gray-400" />
+      </div>
+      <input
+        id={name}
+        name={name}
+        type={type}
+        autoComplete={name === 'phone' ? 'tel' : name === 'full_name' ? 'name' : 'street-address'}
+        required={required}
+        value={value}
+        onChange={onChange}
+        className="appearance-none block w-full pl-10 pr-10 py-2 border border-gray-300 rounded-md placeholder-gray-400 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm"
+        placeholder={placeholder}
+      />
+      {showPasswordToggle && onTogglePassword && (
+        <button
+          type="button"
+          className="absolute inset-y-0 right-0 pr-3 flex items-center"
+          onClick={onTogglePassword}
+        >
+          {type === 'password' ? (
+            <EyeOff className="h-5 w-5 text-gray-400" />
+          ) : (
+            <Eye className="h-5 w-5 text-gray-400" />
+          )}
+        </button>
+      )}
+    </div>
+  </div>
+);
+
+const ErrorMessage = ({ message }: { message: string }) => (
+  <div className="rounded-md bg-red-50 p-4">
+    <div className="flex">
+      <div className="ml-3">
+        <h3 className="text-sm font-medium text-red-800">
+          Đăng ký thất bại
+        </h3>
+        <div className="mt-2 text-sm text-red-700">
+          {message}
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+const SubmitButton = ({ isLoading }: { isLoading: boolean }) => (
+  <button
+    type="submit"
+    disabled={isLoading}
+    className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+  >
+    {isLoading ? 'Đang đăng ký...' : 'Đăng ký'}
+  </button>
+);
+
+const Divider = () => (
+  <div className="relative">
+    <div className="absolute inset-0 flex items-center">
+      <div className="w-full border-t border-gray-300" />
+    </div>
+    <div className="relative flex justify-center text-sm">
+      <span className="px-2 bg-white text-gray-500">Đã có tài khoản?</span>
+    </div>
+  </div>
+);
+
+// Main component
 export default function RegisterPage() {
-  const { language } = useStore();
   const router = useRouter();
+  const { mutateAsync: register, isPending: isLoading, error } = useRegister();
+  const { isAuthenticated } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [snackbar, setSnackbar] = useState<{
-    open: boolean;
-    message: string;
-    severity: "success" | "error";
-  }>({ open: false, message: "", severity: "success" });
-  const { mutateAsync: register, isPending: isLoading } = useRegister();
-
-  const formik = useFormik<RegisterFormValues>({
-    initialValues: {
-      fullName: "",
-      phone: "",
-      password: "",
-      confirmPassword: "",
-      agreeTerms: false,
-    },
-    validationSchema,
-    onSubmit: async (values: RegisterFormValues) => {
-      try {
-        await register({
-          full_name: values.fullName,
-          phone: values.phone,
-          password: values.password,
-        });
-        setSnackbar({
-          open: true,
-          message:
-            language === "en"
-              ? "Registration successful. Your account has been created. Please log in."
-              : "Đăng ký thành công. Tài khoản của bạn đã được tạo. Vui lòng đăng nhập.",
-          severity: "success",
-        });
-      } catch (error: any) {
-        setSnackbar({
-          open: true,
-          message:
-            language === "en"
-              ? error?.response?.data?.message || "Registration failed. Please try again later."
-              : error?.response?.data?.message || "Đăng ký thất bại. Vui lòng thử lại sau.",
-          severity: "error",
-        });
-      }
-    },
+  const [formData, setFormData] = useState<RegisterFormData>({
+    phone: '',
+    password: '',
+    full_name: '',
+    address: ''
   });
 
+  // Redirect if already authenticated
+  useEffect(() => {
+    if (isAuthenticated) {
+      const returnUrl = router.query.returnUrl as string;
+      if (returnUrl) {
+        router.push(returnUrl);
+      } else {
+        router.push('/');
+      }
+    }
+  }, [isAuthenticated, router]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    try {
+      const result = await register(formData);
+      
+      if (result.success) {
+        router.push('/login?message=registration_success');
+      }
+    } catch (error) {
+      console.error('Registration failed:', error);
+    }
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({
+      ...prev,
+      [name]: value
+    }));
+  };
+
+  const togglePasswordVisibility = () => {
+    setShowPassword(prev => !prev);
+  };
+
   return (
-    <AuthRedirect>
-      <Box className="flex flex-col min-h-screen">
-        <main className="flex-grow pt-24 bg-background text-accent">
-        <Box className="container-custom pb-8">
-          <Box className="max-w-md mx-auto">
-            <Box className="text-center mb-4">
-              <Typography variant="h4" className="mb-2">
-                {language === "en" ? "Create an Account" : "Tạo Tài Khoản"}
-              </Typography>
-              <Typography color="text.secondary" fontSize={14}>
-                {language === "en"
-                  ? "Join Hanie Studio to book appointments and manage your beauty journey"
-                  : "Tham gia Hanie Studio để đặt lịch và quản lý hành trình làm đẹp của bạn"}
-              </Typography>
-            </Box>
+    <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+      <div className="sm:mx-auto sm:w-full sm:max-w-md">
+        <Logo />
+        <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900">
+          Đăng ký tài khoản mới
+        </h2>
+        <p className="mt-2 text-center text-sm text-gray-600">
+          Hoặc{' '}
+          <Link href="/login" className="font-medium text-primary hover:text-primary/80">
+            đăng nhập nếu đã có tài khoản
+          </Link>
+        </p>
+      </div>
 
-            <Box className="bg-background border  rounded-lg shadow-sm p-6 mb-6">
-              <form
-                onSubmit={formik.handleSubmit}
-                className="space-y-6"
-                noValidate
-              >
-                <TextField
-                  fullWidth
-                  id="fullName"
-                  name="fullName"
-                  label={language === "en" ? "Full Name" : "Họ và Tên"}
-                  value={formik.values.fullName}
-                  onChange={formik.handleChange}
-                  onBlur={formik.handleBlur}
-                  error={
-                    formik.touched.fullName && Boolean(formik.errors.fullName)
-                  }
-                  helperText={formik.touched.fullName && formik.errors.fullName}
-                />
+      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
+        <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
+          <form className="space-y-6" onSubmit={handleSubmit}>
+            <FormField
+              label="Họ và tên"
+              type="text"
+              name="full_name"
+              value={formData.full_name}
+              onChange={handleInputChange}
+              placeholder="Nhập họ và tên"
+              icon={User}
+              required
+            />
 
-                <TextField
-                  fullWidth
-                  id="phone"
-                  name="phone"
-                  type="tel"
-                  label={language === "en" ? "Phone Number" : "Số Điện Thoại"}
-                  value={formik.values.phone}
-                  onChange={formik.handleChange}
-                  onBlur={formik.handleBlur}
-                  error={formik.touched.phone && Boolean(formik.errors.phone)}
-                  helperText={formik.touched.phone && formik.errors.phone}
-                />
+            <FormField
+              label="Số điện thoại"
+              type="tel"
+              name="phone"
+              value={formData.phone}
+              onChange={handleInputChange}
+              placeholder="Nhập số điện thoại"
+              icon={Phone}
+              required
+            />
 
-                <Box className="relative">
-                  <TextField
-                    fullWidth
-                    id="password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    label={language === "en" ? "Password" : "Mật Khẩu"}
-                    value={formik.values.password}
-                    onChange={formik.handleChange}
-                    onBlur={formik.handleBlur}
-                    error={
-                      formik.touched.password && Boolean(formik.errors.password)
-                    }
-                    helperText={
-                      formik.touched.password && formik.errors.password
-                    }
-                  />
-                  <IconButton
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    sx={{ position: "absolute", right: 8, top: 24 }}
-                  >
-                    {showPassword ? (
-                      <VisibilityOff fontSize="small" />
-                    ) : (
-                      <Visibility fontSize="small" />
-                    )}
-                  </IconButton>
-                </Box>
+            <FormField
+              label="Địa chỉ"
+              type="text"
+              name="address"
+              value={formData.address}
+              onChange={handleInputChange}
+              placeholder="Nhập địa chỉ (không bắt buộc)"
+              icon={MapPin}
+            />
 
-                <Box className="relative">
-                  <TextField
-                    fullWidth
-                    id="confirmPassword"
-                    name="confirmPassword"
-                    type={showConfirmPassword ? "text" : "password"}
-                    label={
-                      language === "en"
-                        ? "Confirm Password"
-                        : "Xác Nhận Mật Khẩu"
-                    }
-                    value={formik.values.confirmPassword}
-                    onChange={formik.handleChange}
-                    onBlur={formik.handleBlur}
-                    error={
-                      formik.touched.confirmPassword &&
-                      Boolean(formik.errors.confirmPassword)
-                    }
-                    helperText={
-                      formik.touched.confirmPassword &&
-                      formik.errors.confirmPassword
-                    }
-                  />
-                  <IconButton
-                    type="button"
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    sx={{ position: "absolute", right: 8, top: 24 }}
-                  >
-                    {showConfirmPassword ? (
-                      <VisibilityOff fontSize="small" />
-                    ) : (
-                      <Visibility fontSize="small" />
-                    )}
-                  </IconButton>
-                </Box>
+            <FormField
+              label="Mật khẩu"
+              type={showPassword ? 'text' : 'password'}
+              name="password"
+              value={formData.password}
+              onChange={handleInputChange}
+              placeholder="Nhập mật khẩu (ít nhất 6 ký tự)"
+              icon={Lock}
+              required
+              showPasswordToggle
+              onTogglePassword={togglePasswordVisibility}
+            />
 
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      name="agreeTerms"
-                      checked={formik.values.agreeTerms}
-                      onChange={formik.handleChange}
-                      sx={{ mt: 0.5 }}
-                    />
-                  }
-                  label={
-                    <Typography variant="body2" color="text.secondary">
-                      {language === "en"
-                        ? "I agree to the Terms of Service and Privacy Policy"
-                        : "Tôi đồng ý với Điều khoản dịch vụ và Chính sách bảo mật"}
-                    </Typography>
-                  }
-                />
-                {formik.touched.agreeTerms && formik.errors.agreeTerms && (
-                  <Typography color="error" variant="caption" sx={{ ml: 1 }}>
-                    {formik.errors.agreeTerms}
-                  </Typography>
-                )}
+            {error && (
+              <ErrorMessage message="Có lỗi xảy ra khi đăng ký" />
+            )}
 
-                <Button
-                  type="submit"
-                  fullWidth
-                  variant="contained"
-                  color="primary"
-                  disabled={isLoading}
-                  startIcon={
-                    isLoading ? (
-                      <CircularProgress size={20} color="inherit" />
-                    ) : null
-                  }
-                >
-                  {isLoading
-                    ? language === "en"
-                      ? "Creating account..."
-                      : "Đang tạo tài khoản..."
-                    : language === "en"
-                    ? "Create Account"
-                    : "Tạo Tài Khoản"}
-                </Button>
-              </form>
-            </Box>
+            <SubmitButton isLoading={isLoading} />
+          </form>
 
-            <Divider className="my-8" />
-            <Box className="grid grid-cols-2 gap-4 mb-8">
-              <Button
-                variant="outlined"
-                type="button"
-                fullWidth
-                startIcon={<Facebook />}
-              >
-                Facebook
-              </Button>
-              <Button
-                variant="outlined"
-                type="button"
-                fullWidth
-                startIcon={<Instagram />}
-              >
-                Instagram
-              </Button>
-            </Box>
+          <div className="mt-6">
+            <Divider />
 
-            <Box className="mt-8 text-center text-sm">
-              <Typography color="text.secondary">
-                {language === "en"
-                  ? "Already have an account?"
-                  : "Đã có tài khoản?"}{" "}
-                <Link
-                  href="/login"
-                  className="text-accent hover:text-accent/80 font-medium transition-colors"
-                >
-                  {language === "en" ? "Sign in" : "Đăng nhập"}
-                </Link>
-              </Typography>
-            </Box>
-          </Box>
-        </Box>
-        <Snackbar
-          open={snackbar.open}
-          autoHideDuration={3000}
-          onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
-          anchorOrigin={{ vertical: "top", horizontal: "center" }}
-        >
-          <Alert severity={snackbar.severity} sx={{ width: "100%" }}>
-            {snackbar.message}
-          </Alert>
-        </Snackbar>
-      </main>
-    </Box>
-    </AuthRedirect>
+            <div className="mt-6">
+              <Link href="/login">
+                <button className="w-full flex justify-center py-2 px-4 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors">
+                  Đăng nhập ngay
+                </button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

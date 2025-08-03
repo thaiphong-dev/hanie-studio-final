@@ -3,7 +3,7 @@ import { QueryClientProvider } from "../providers/query-client-provider";
 import { ThemeProvider } from "../theme-provider";
 import { AuthWatcher } from "../tokenWatcher";
 import { SiteFooter } from "./site-footer";
-import { SiteHeader } from "./site-header";
+import SiteHeader from "./site-header";
 import { SplashScreen } from "../splash-screen";
 
 export function RootLayout({ children }: { children: React.ReactNode }) {

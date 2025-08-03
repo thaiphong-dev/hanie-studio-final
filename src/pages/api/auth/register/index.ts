@@ -9,32 +9,52 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { phone, password, full_name } = req.body;
+    const { phone, password, full_name, address = "" } = req.body;
 
     if (!phone || !password || !full_name) {
       return sendApiResponse(res, apiResponses.badRequest("Phone, password, and full name are required"));
     }
 
+    // Validate phone number format (basic validation)
+    const phoneRegex = /^[0-9]{10,11}$/;
+    if (!phoneRegex.test(phone)) {
+      return sendApiResponse(res, apiResponses.badRequest("Invalid phone number format"));
+    }
+
+    // Validate password strength
+    if (password.length < 6) {
+      return sendApiResponse(res, apiResponses.badRequest("Password must be at least 6 characters long"));
+    }
+
     // Hash password
-    const hashedPassword = bcrypt.hashSync(password, 10);
+    const hashedPassword = bcrypt.hashSync(password, 12);
+
+    // Register user using stored procedure
     const { data, error } = await supabase.rpc("register_user", {
       p_phone: phone,
       p_password_hash: hashedPassword,
       p_full_name: full_name,
-      p_address: "",
+      p_address: address,
     });
 
     if (error) {
-      return sendApiResponse(res, apiResponses.badRequest(error.message));
+      console.error('Registration error:', error);
+      
+      // Handle specific database errors
+      if (error.message.includes('duplicate') || error.message.includes('already exists') || error.message.includes('đã được đăng ký')) {
+        return sendApiResponse(res, apiResponses.badRequest("Phone number is already registered"));
+      }
+      
+      return sendApiResponse(res, apiResponses.serverError("Registration failed"));
     }
 
     return sendApiResponse(res, {
       success: true,
       data: { user_id: data },
-      message: "Registration successful"
+      message: "Registration successful. Please login to continue."
     });
-  } catch (e: unknown) {
-    const errorMessage = e instanceof Error ? e.message : String(e);
-    return sendApiResponse(res, apiResponses.serverError(errorMessage));
+  } catch (error) {
+    console.error('Registration error:', error);
+    return sendApiResponse(res, apiResponses.serverError("Internal server error"));
   }
 } 

@@ -14,7 +14,7 @@ import { formatDuration } from "@/lib/utils";
 import Image from "next/image";
 import ProtectedRoute from "@/components/common/ProtectedRoute";
 import { useAuth } from "@/stores/authStore";
-import { useMe } from "@/hooks/useMe";
+import { useMe } from "@/hooks/useAuth";
 import { useSlots, Slot } from "@/hooks/useSlots";
 import { useCreateBooking, convertSlotsToBookingDetails } from "@/hooks/useBooking";
 import { useCategories, getCategoryName, getCategoryDescription } from "@/hooks/useCategories";

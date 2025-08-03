@@ -1,298 +1,224 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
-import { useState, useEffect } from "react";
-import Link from "next/link";
-import Image from "next/image";
-import MenuIcon from "@mui/icons-material/Menu";
-import CloseIcon from "@mui/icons-material/Close";
-import PhoneIcon from "@mui/icons-material/Phone";
-import InstagramIcon from "@mui/icons-material/Instagram";
-import FacebookIcon from "@mui/icons-material/Facebook";
-import { LanguageSwitcher } from "@/components/language-switcher";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { useStore } from "@/stores/useStore";
-import { translations } from "@/lib/utils";
-import { useLogout } from "@/hooks/useAuth";
-import useDisableScroll from "@/hooks/useDisableScroll";
-import { useTheme } from "next-themes";
-import { useAuth } from "@/stores/authStore";
-import { useRouter } from "next/router";
-import { usePathname } from "next/navigation";
-import { Button } from "@/components/common/button";
+'use client';
 
-export function SiteHeader() {
-  const pathname = usePathname();
-  const router = useRouter();
-  const [isScrolled, setIsScrolled] = useState(false);
-  const { theme } = useTheme();
-  const [isMounted, setIsMounted] = useState(false);
-  const [logo, setLogo] = useState("/hanie-light.png");
+import React, { useState, useCallback } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/router';
+import { ChevronDown, User, LogOut } from 'lucide-react';
+import { useLogout } from '@/hooks/useAuth';
+import { useAuth } from '@/stores/authStore';
+import { cn } from '@/lib/utils';
 
-  const { mobileMenuOpen, setMobileMenuOpen, language } = useStore() as {
-    mobileMenuOpen: boolean;
-    setMobileMenuOpen: (open: boolean) => void;
-    language: "en" | "vi";
-  };
-  const { user } = useAuth();
-  const { mutateAsync: logout } = useLogout();
-  const t = translations.common;
+// Types
+interface HeaderProps {
+  className?: string;
+}
 
-  const navigation = [
-    { name: t.home[language], href: "/" },
-    { name: t.services[language], href: "/services" },
-    { name: t.gallery[language], href: "/gallery" },
-    { name: t.about[language], href: "/about" },
-    { name: t.contact[language], href: "/contact" },
+// Components
+const Logo = () => (
+  <Link href="/" className="flex items-center">
+    <img
+      className="h-8 w-auto"
+      src="/hanie-logo.png"
+      alt="Hanie Studio"
+    />
+  </Link>
+);
+
+const NavigationLinks = () => {
+  const links = [
+    { href: '/', label: 'Trang Chủ' },
+    { href: '/services', label: 'Dịch Vụ' },
+    { href: '/gallery', label: 'Bộ Sưu Tập' },
+    { href: '/about', label: 'Giới Thiệu' },
+    { href: '/contact', label: 'Liên Hệ' },
   ];
 
-  useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 10);
-    };
-    window.addEventListener("scroll", handleScroll);
-    handleScroll(); // Check initial scroll position
-    setIsMounted(true);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+  return (
+    <nav className="hidden md:flex space-x-8">
+      {links.map((link) => (
+        <Link
+          key={link.href}
+          href={link.href}
+          className="text-gray-700 hover:text-gray-900 px-3 py-2 text-sm font-medium transition-colors"
+        >
+          {link.label}
+        </Link>
+      ))}
+    </nav>
+  );
+};
 
-  useEffect(() => {
-    if (isMounted) {
-      setLogo(theme === "light" ? "/hanie-light.png" : "/hanie-dark.png");
+const PhoneInfo = () => (
+  <div className="hidden md:flex items-center space-x-2 text-gray-700">
+    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+    </svg>
+    <span className="text-sm font-medium">0967.273.066</span>
+  </div>
+);
+
+const BookingButton = () => (
+  <Link href="/booking">
+    <button className="bg-primary hover:bg-primary/90 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors">
+      Đặt Lịch
+    </button>
+  </Link>
+);
+
+const UserDropdown = ({ isOpen, onToggle, onClose }: {
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}) => {
+  const { user } = useAuth();
+  const { mutateAsync: logout } = useLogout();
+  const router = useRouter();
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logout();
+      router.push('/');
+    } catch (error) {
+      console.error('Logout error:', error);
     }
-  }, [theme, isMounted]);
+  }, [logout, router]);
 
-  const handleLogout = () => {
-    logout();
-    setMobileMenuOpen(false);
-    router.push("/");
+  const getDisplayName = () => {
+    if (user?.fullName) return user.fullName;
+    if (user?.phone) return user.phone;
+    return 'Tài khoản';
   };
-  useDisableScroll(!!mobileMenuOpen);
 
   return (
-    <header
-      className={`fixed top-0 left-0 right-0 z-50 h-fit w-full transition-all backdrop-blur-sm shadow-sm duration-300 bg-background text-foreground text-sm md:text-[16px]`}
-    >
-      <div className="container-custom">
-        <nav className="flex items-center justify-between">
-          <Link href="/" className="relative z-10">
-            <div className="relative ">
-              <Image
-                src={logo}
-                alt="Hanie Studio"
-                width={90}
-                height={0}
-                className={`object-contain object-left `}
-              />
-            </div>
+    <div className="relative">
+      <button
+        onClick={onToggle}
+        className="flex items-center space-x-2 text-gray-700 hover:text-gray-900 px-3 py-2 rounded-md text-sm font-medium transition-colors"
+      >
+        <User className="h-4 w-4" />
+        <span>{getDisplayName()}</span>
+        <ChevronDown className={cn(
+          "h-4 w-4 transition-transform",
+          isOpen && "rotate-180"
+        )} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg py-1 z-50 border border-gray-200">
+          <Link
+            href="/me"
+            className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+            onClick={onClose}
+          >
+            Tài khoản của tôi
           </Link>
+          <button
+            onClick={handleLogout}
+            className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors flex items-center space-x-2"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
 
-          <div className="hidden lg:flex items-center gap-8">
-            {navigation.map((item) => (
-              <Link
-                key={item.name}
-                href={item.href}
-                className={` font-medium transition-colors hover:text-accent ${
-                  pathname === item.href ? "text-accent" : "text-foreground"
-                }`}
-              >
-                {item.name}
-              </Link>
-            ))}
-          </div>
+const AuthDropdown = ({ isOpen, onToggle, onClose }: {
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}) => (
+  <div className="relative">
+    <button
+      onClick={onToggle}
+      className="flex items-center space-x-2 text-gray-700 hover:text-gray-900 px-3 py-2 rounded-md text-sm font-medium transition-colors"
+    >
+      <User className="h-4 w-4" />
+      <span>Đăng nhập/Đăng ký</span>
+      <ChevronDown className={cn(
+        "h-4 w-4 transition-transform",
+        isOpen && "rotate-180"
+      )} />
+    </button>
 
-          <div className="hidden lg:flex items-center gap-4">
-            <ThemeToggle />
-            <LanguageSwitcher />
-            <a
-              href="tel:+84967273066"
-              className={`flex items-center gap-2  font-medium hover:text-accent transition-colors text-foreground`}
-            >
-              <PhoneIcon fontSize="small" />
-              <span>0967.273.066</span>
-            </a>
-
-            {isMounted &&
-              (user ? (
-                <div className="flex items-center gap-2">
-                  <Button variant="outlined" size="small">
-                    <Link href={user.role === "admin" ? "/admin" : "/me"}>
-                      {user.role === "admin"
-                        ? language === "en"
-                          ? "Dashboard"
-                          : "Quản trị"
-                        : language === "en"
-                        ? "My Account"
-                        : "Tài khoản"}
-                    </Link>
-                  </Button>
-                  <Button variant="default" size="small">
-                    <Link href="/booking">{t.bookNow[language]}</Link>
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <Button variant="outlined" size="small">
-                    <Link href="/login">
-                      {language === "en" ? "Login" : "Đăng nhập"}
-                    </Link>
-                  </Button>
-                  <Button variant="default" size="small">
-                    <Link href="/booking">{t.bookNow[language]}</Link>
-                  </Button>
-                </div>
-              ))}
-          </div>
-
-          <div className="flex items-center gap-2 lg:hidden">
-            <ThemeToggle />
-            <button
-              type="button"
-              className={`relative z-10 text-foreground`}
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              aria-label="Toggle menu"
-            >
-              {mobileMenuOpen ? (
-                <CloseIcon fontSize="medium" />
-              ) : (
-                <MenuIcon fontSize="medium" />
-              )}
-            </button>
-          </div>
-        </nav>
+    {isOpen && (
+      <div className="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg py-1 z-50 border border-gray-200">
+        <Link
+          href="/login"
+          className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+          onClick={onClose}
+        >
+          Đăng nhập
+        </Link>
+        <Link
+          href="/register"
+          className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+          onClick={onClose}
+        >
+          Đăng ký
+        </Link>
       </div>
+    )}
+  </div>
+);
 
-      {/* Mobile menu */}
-      {mobileMenuOpen && (
-        <div className="min-h-screen">
-          <div className="flex flex-col h-full  px-6">
-            <div className="flex-1 flex flex-col justify-center">
-              <div className="flex flex-col items-center gap-8">
-                {navigation.map((item) => (
-                  <Link
-                    key={item.name}
-                    href={item.href}
-                    className={`text-lg font-medium transition-colors hover:text-accent ${
-                      pathname === item.href ? "text-accent" : "text-foreground"
-                    }`}
-                    onClick={() => setMobileMenuOpen(false)}
-                  >
-                    {item.name}
-                  </Link>
-                ))}
-                <div className="flex items-center gap-4 mt-4">
-                  <LanguageSwitcher />
-                </div>
+// Main component
+export default function SiteHeader({ className }: HeaderProps) {
+  const { isAuthenticated } = useAuth();
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
-                {isMounted &&
-                  (user ? (
-                    <div className="flex flex-col w-full gap-3 mt-4">
-                      <Button
-                        variant="outlined"
-                        size="large"
-                        className="w-full"
-                      >
-                        <Link
-                          href={user.role === "admin" ? "/admin" : "/me"}
-                          onClick={() => setMobileMenuOpen(false)}
-                        >
-                          {user.role === "admin"
-                            ? language === "en"
-                              ? "Dashboard"
-                              : "Quản trị"
-                            : language === "en"
-                            ? "My Account"
-                            : "Tài khoản"}
-                        </Link>
-                      </Button>
-                      <Button variant="default" size="large" className="w-full">
-                        <Link
-                          href="/booking"
-                          onClick={() => setMobileMenuOpen(false)}
-                        >
-                          {t.bookNow[language]}
-                        </Link>
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        size="large"
-                        className="w-full mt-2"
-                        onClick={handleLogout}
-                      >
-                        {language === "en" ? "Logout" : "Đăng xuất"}
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col w-full gap-3 mt-4">
-                      <Button
-                        variant="outlined"
-                        size="large"
-                        className="w-full"
-                      >
-                        <Link
-                          href="/login"
-                          onClick={() => setMobileMenuOpen(false)}
-                        >
-                          {language === "en" ? "Login" : "Đăng nhập"}
-                        </Link>
-                      </Button>
-                      <Button variant="default" size="large" className="w-full">
-                        <Link
-                          href="/register"
-                          onClick={() => setMobileMenuOpen(false)}
-                        >
-                          {language === "en" ? "Register" : "Đăng ký"}
-                        </Link>
-                      </Button>
-                      <Button
-                        variant="default"
-                        size="large"
-                        className="w-full mt-2"
-                      >
-                        <Link
-                          href="/booking"
-                          onClick={() => setMobileMenuOpen(false)}
-                        >
-                          {t.bookNow[language]}
-                        </Link>
-                      </Button>
-                    </div>
-                  ))}
-              </div>
-            </div>
+  const handleDropdownToggle = useCallback(() => {
+    setIsDropdownOpen(prev => !prev);
+  }, []);
 
-            <div className="mt-auto">
-              <div className="flex justify-center gap-6 pt-6 border-t ">
-                <a
-                  href="https://www.facebook.com/profile.php?id=100063974622254"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-foreground hover:text-accent transition-colors flex items-center"
-                >
-                  <FacebookIcon fontSize="small" />
-                  <span className="sr-only">Facebook</span>
-                </a>
-                <a
-                  href="https://www.instagram.com/hanie_nail09"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-foreground hover:text-accent transition-colors flex items-center"
-                >
-                  <InstagramIcon fontSize="small" />
-                  <span className="sr-only">Instagram</span>
-                </a>
-                <a
-                  href="tel:+84967273066"
-                  className="text-foreground hover:text-accent transition-colors flex items-center"
-                >
-                  <PhoneIcon fontSize="small" />
-                  <span className="sr-only">Phone</span>
-                </a>
-              </div>
-              <div className="text-center mt-6 text-sm text-muted-foreground">
-                <p>55 Nguyen Nhac, Quy Nhon</p>
-              </div>
-            </div>
+  const handleDropdownClose = useCallback(() => {
+    setIsDropdownOpen(false);
+  }, []);
+
+  const handleOutsideClick = useCallback(() => {
+    setIsDropdownOpen(false);
+  }, []);
+
+  return (
+    <header className={cn(
+      "bg-white shadow-sm border-b border-gray-200",
+      className
+    )}>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex justify-between items-center h-16">
+          <Logo />
+          <NavigationLinks />
+
+          <div className="flex items-center space-x-4">
+            <PhoneInfo />
+            
+            {isAuthenticated ? (
+              <UserDropdown
+                isOpen={isDropdownOpen}
+                onToggle={handleDropdownToggle}
+                onClose={handleDropdownClose}
+              />
+            ) : (
+              <AuthDropdown
+                isOpen={isDropdownOpen}
+                onToggle={handleDropdownToggle}
+                onClose={handleDropdownClose}
+              />
+            )}
+
+            <BookingButton />
           </div>
         </div>
+      </div>
+
+      {/* Close dropdown when clicking outside */}
+      {isDropdownOpen && (
+        <div
+          className="fixed inset-0 z-40"
+          onClick={handleOutsideClick}
+        />
       )}
     </header>
   );

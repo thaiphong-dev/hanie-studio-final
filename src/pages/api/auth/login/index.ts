@@ -1,6 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { sendApiResponse, apiResponses } from "@/lib/apiResponse";
-import { jwtSign } from "@/utils/jwt";
+import { jwtSign, generateRefreshToken, serializeRefreshTokenCookie } from "@/utils/jwt";
 import { supabase } from "@/lib/supabaseClient";
 import bcrypt from "bcryptjs";
 
@@ -11,48 +11,116 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const { phone, password } = req.body;
+    console.log('🔐 Login attempt for phone:', phone);
 
     if (!phone || !password) {
+      console.log('❌ Missing phone or password');
       return sendApiResponse(res, apiResponses.badRequest("Phone and password are required"));
     }
 
-    const { data, error } = await supabase.rpc("login_user", {
+    // Get user from database using stored procedure
+    console.log('🔍 Fetching user from database...');
+    const { data: users, error } = await supabase.rpc("login_user", {
       p_phone: phone,
     });
     
-    if (error || !data) {
-      return sendApiResponse(res, apiResponses.unauthorized(error?.message || "Invalid credentials"));
+    if (error) {
+      console.error('❌ Database error:', error);
+      return sendApiResponse(res, apiResponses.serverError("Database error occurred"));
     }
 
-    const user = data[0];
-    if (!user) {
-      return sendApiResponse(res, apiResponses.badRequest("Phone number is not registered"));
-    }
-    
-    const isMatch = bcrypt.compareSync(password, user.password_hash);
-    if (!isMatch) {
-      return sendApiResponse(res, apiResponses.unauthorized("Invalid credentials"));
-    }
-    
-    const accessToken = jwtSign({ sub: user.user_id }, "15m");
-    const refreshToken = jwtSign({ sub: user.user_id }, "30d");
+    console.log('📊 Users found:', users?.length || 0);
 
-    // Save refresh token to DB
-    await supabase.rpc("insert_refresh_token", {
-      p_user_id: user.user_id,
-      p_token: refreshToken,
-      p_expired_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    if (!users || users.length === 0) {
+      console.log('❌ No user found with phone:', phone);
+      return sendApiResponse(res, apiResponses.unauthorized("Invalid phone number or password"));
+    }
+
+    const user = users[0];
+    console.log('✅ User found:', { id: user.id });
+    
+    // Verify password
+    console.log('🔐 Verifying password...');
+    const isPasswordValid = bcrypt.compareSync(password, user.password_hash);
+    if (!isPasswordValid) {
+      console.log('❌ Invalid password for user:', user.id);
+      return sendApiResponse(res, apiResponses.unauthorized("Invalid phone number or password"));
+    }
+    console.log('✅ Password verified successfully');
+
+    // Get full user profile using stored procedure
+    console.log('👤 Fetching user profile...');
+    const { data: profileData, error: profileError } = await supabase.rpc("get_customer_profile", {
+      p_user_id: user.id,
     });
 
+    if (profileError || !profileData || profileData.length === 0) {
+      console.error('❌ Profile fetch error:', profileError);
+      return sendApiResponse(res, apiResponses.serverError("Failed to fetch user profile"));
+    }
+
+    const userProfile = profileData[0];
+    console.log('✅ Profile found:', { id: userProfile.id, phone: userProfile.phone, role: userProfile.role });
+
+    // Generate tokens
+    console.log('🎫 Generating tokens...');
+    const accessToken = jwtSign({ 
+      sub: userProfile.id,
+      role: userProfile.role
+    }, "15m");
+    
+    const refreshToken = generateRefreshToken();
+    console.log('✅ Tokens generated:', { 
+      accessTokenLength: accessToken.length,
+      refreshTokenLength: refreshToken.length 
+    });
+    
+    // Save refresh token to database using stored procedure
+    console.log('💾 Saving refresh token to database...');
+    const { error: tokenError } = await supabase.rpc("insert_refresh_token", {
+      p_user_id: userProfile.id,
+      p_token: refreshToken,
+      p_expire: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+
+    if (tokenError) {
+      console.error('❌ Token save error:', tokenError);
+      return sendApiResponse(res, apiResponses.serverError("Failed to create session"));
+    }
+    console.log('✅ Refresh token saved to database');
+
     // Set refresh token cookie
-    res.setHeader('Set-Cookie', `refresh_token=${refreshToken}; HttpOnly; Path=/; SameSite=Lax; Secure; Max-Age=${30 * 24 * 60 * 60}`);
+    console.log('🍪 Setting refresh token cookie...');
+    const cookieHeader = serializeRefreshTokenCookie(refreshToken);
+    res.setHeader('Set-Cookie', cookieHeader);
+    console.log('✅ Cookie header set:', cookieHeader);
+
+    // Return user data without sensitive information
+    const userResponse = {
+      id: userProfile.id,
+      phone: userProfile.phone,
+      role: userProfile.role,
+      is_active: userProfile.is_active,
+      points: userProfile.points || 0,
+      created_at: userProfile.created_at,
+      full_name: userProfile.full_name || null,
+      address: userProfile.address || null,
+      avatar_url: userProfile.avatar_url || null
+    };
+
+    console.log('✅ Login successful for user:', userResponse.id);
+    console.log('📤 Sending response with access token length:', accessToken.length);
 
     return sendApiResponse(res, {
       success: true,
-      data: { accessToken, user },
+      data: { 
+        accessToken, 
+        user: userResponse 
+      },
       message: "Login successful"
     });
-  } catch {
+  } catch (error) {
+    console.error('❌ Login error:', error);
     return sendApiResponse(res, apiResponses.serverError("Internal server error"));
   }
 } 

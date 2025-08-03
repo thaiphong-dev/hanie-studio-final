@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter } from 'next/router';
 import { useAuth } from '@/stores/authStore';
-import { useMe } from '@/hooks/useMe';
 
 interface AuthRedirectProps {
   children: React.ReactNode;
@@ -10,33 +9,29 @@ interface AuthRedirectProps {
 
 export default function AuthRedirect({ 
   children, 
-  redirectTo = '/me' 
+  redirectTo = '/' 
 }: AuthRedirectProps) {
+  const { isAuthenticated } = useAuth();
   const router = useRouter();
-  const { accessToken } = useAuth();
-  const { isLoading, data: userData } = useMe();
 
   useEffect(() => {
-    if (!isLoading && accessToken && userData) {
-      // User is authenticated, redirect them away from auth pages
+    if (isAuthenticated) {
+      // If user is authenticated, redirect to specified page or home
       router.push(redirectTo);
     }
-  }, [accessToken, isLoading, userData, router, redirectTo]);
+  }, [isAuthenticated, router, redirectTo]);
 
   // Show loading while checking authentication
-  if (isLoading) {
+  if (isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-accent"></div>
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
+          <p className="mt-4 text-gray-600">Đang chuyển hướng...</p>
+        </div>
       </div>
     );
   }
 
-  // If user is authenticated, don't render children (will redirect)
-  if (accessToken && userData) {
-    return null;
-  }
-
-  // Render children if user is not authenticated
   return <>{children}</>;
 } 

@@ -29,8 +29,7 @@ body {
     --secondary: 60 4.8% 95.9%;
     --secondary-foreground: 24 9.8% 10%;
 
-    --muted: 0 49.38% 94.07%;
-    --muted-foreground: 25 5.3% 44.7%;
+
     --accent: 28.62 60.75% 20.98%;
     --accent-foreground: 355 100% 97.3%;
 
@@ -63,8 +62,7 @@ body {
     --secondary: 12 6.5% 15.1%;
     --secondary-foreground: 60 9.1% 97.8%;
 
-    --muted: 12 6.5% 15.1%;
-    --muted-foreground: 24 5.4% 63.9%;
+
 
     --accent: 43 74% 66%;
     --accent-foreground: 24 9.8% 10%;

@@ -5,13 +5,7 @@ import {
 import { cn } from "@/lib/utils";
 import { forwardRef } from "react";
 
-type ButtonVariant =
-  | "default"
-  | "destructive"
-  | "outlined"
-  | "secondary"
-  | "ghost"
-  | "link";
+type ButtonVariant = "primary" | "secondary";
 type ButtonSize = "default" | "small" | "large" | "icon";
 
 export interface ButtonProps extends Omit<MuiButtonProps, "variant" | "size"> {
@@ -21,42 +15,33 @@ export interface ButtonProps extends Omit<MuiButtonProps, "variant" | "size"> {
 
 const getVariantClasses = (variant: ButtonVariant) => {
   switch (variant) {
-    case "default":
-      return "bg-accent text-accent-foreground shadow hover:bg-accent/90";
-    case "destructive":
-      return "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90";
-    case "outlined":
-      return "border-2 border-accent bg-transparent shadow-sm hover:bg-accent hover:text-accent-foreground";
+    case "primary":
+      return "bg-accent text-white border-2 border-accent shadow-lg hover:bg-accent/90 hover:scale-[1.02] transition-all duration-300 focus:ring-2 focus:ring-accent focus:ring-offset-2";
     case "secondary":
-      return "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80";
-    case "ghost":
-      return "hover:bg-accent hover:text-accent-foreground";
-    case "link":
-      return "underline-offset-4 hover:underline";
+      return "bg-white text-accent border-2 border-accent shadow-lg hover:bg-accent hover:text-white hover:scale-[1.02] transition-all duration-300 focus:ring-2 focus:ring-accent focus:ring-offset-2";
     default:
-      return "bg-accent text-accent-foreground shadow hover:bg-accent/90";
+      return "bg-accent text-white border-2 border-accent shadow-lg hover:bg-accent/90 hover:scale-[1.02] transition-all duration-300 focus:ring-2 focus:ring-accent focus:ring-offset-2";
   }
 };
 
 const getSizeClasses = (size: ButtonSize) => {
   switch (size) {
     case "default":
-      return "px-4 py-3";
+      return "h-12 px-6 text-base font-semibold rounded-2xl";
     case "small":
-      return "rounded-lg px-4 py-2 text-xs";
+      return "h-10 px-4 text-sm font-medium rounded-xl";
     case "large":
-      return "rounded-lg px-6 py-3";
+      return "h-14 px-8 text-lg font-bold rounded-2xl";
     case "icon":
-      return "h-9 w-9";
+      return "h-10 w-10 rounded-xl";
     default:
-      return "";
+      return "h-12 px-6 text-base font-semibold rounded-2xl";
   }
 };
 
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = "default", size = "default", ...props }, ref) => {
-    const baseClasses =
-      "inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 disabled:text-accent-foreground/50";
+  ({ className, variant = "primary", size = "default", ...props }, ref) => {
+    const baseClasses = "inline-flex items-center justify-center font-montserrat transition-all focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 disabled:border-accent/30";
     const variantClasses = getVariantClasses(variant);
     const sizeClasses = getSizeClasses(size);
 

@@ -1,45 +1,80 @@
 import { NextApiRequest, NextApiResponse } from 'next';
-import { jwtSign } from "@/utils/jwt";
+import { sendApiResponse, apiResponses } from "@/lib/apiResponse";
+import { jwtSign, generateRefreshToken, serializeRefreshTokenCookie } from "@/utils/jwt";
 import { supabase } from "@/lib/supabaseClient";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
-    return res.status(405).json({ message: 'Method not allowed' });
+    return sendApiResponse(res, apiResponses.methodNotAllowed());
   }
 
   try {
     const refreshToken = req.cookies.refresh_token;
     
     if (!refreshToken) {
-      return res.status(401).json({ error: "No refresh token" });
+      return sendApiResponse(res, apiResponses.unauthorized("No refresh token provided"));
     }
 
-    const { data: user, error } = await supabase.rpc(
-      "get_user_by_refresh_token",
-      { p_refresh_token: refreshToken }
-    );
+    // Validate refresh token using stored procedure
+    const { data: userData, error: userError } = await supabase.rpc("get_user_by_refresh_token", {
+      p_refresh_token: refreshToken
+    });
     
-    if (error || !user) {
-      return res.status(401).json({ error: "Invalid token" });
+    if (userError || !userData || userData.length === 0) {
+      return sendApiResponse(res, apiResponses.unauthorized("Invalid or expired refresh token"));
     }
 
-    const newAccessToken = jwtSign({ sub: user.id }, "15m");
-    const newRefreshToken = jwtSign({ sub: user.id }, "30d");
+    const user = userData[0];
 
-    // Update refresh_token
-    await supabase.rpc("insert_refresh_token", {
-      p_user_id: user.id,
-      p_token: newRefreshToken,
-      p_expired_at: new Date(
-        Date.now() + 30 * 24 * 60 * 60 * 1000
-      ).toISOString(),
+    // Check if user is still active
+    if (!user.is_active) {
+      return sendApiResponse(res, apiResponses.unauthorized("Account is deactivated"));
+    }
+
+    // Generate new tokens
+    const newAccessToken = jwtSign({ 
+      sub: user.id,
+      role: user.role
+    }, "15m");
+    
+    const newRefreshToken = generateRefreshToken();
+
+    // Revoke old refresh token using stored procedure
+    await supabase.rpc("delete_refresh_token", { 
+      p_token: refreshToken 
     });
 
-    // Set new refresh token cookie
-    res.setHeader('Set-Cookie', `refresh_token=${newRefreshToken}; HttpOnly; Path=/; Secure; Max-Age=${30 * 24 * 60 * 60}`);
+    // Save new refresh token using stored procedure
+    const { error: insertError } = await supabase.rpc("insert_refresh_token", {
+      p_user_id: user.id,
+      p_token: newRefreshToken,
+      p_expire: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    });
 
-    return res.status(200).json({ accessToken: newAccessToken });
-  } catch {
-    return res.status(401).json({ error: "Invalid refresh token" });
+    if (insertError) {
+      console.error('Token save error:', insertError);
+      return sendApiResponse(res, apiResponses.serverError("Failed to refresh session"));
+    }
+
+    // Set new refresh token cookie
+    res.setHeader('Set-Cookie', serializeRefreshTokenCookie(newRefreshToken));
+
+    return sendApiResponse(res, {
+      success: true,
+      data: { 
+        accessToken: newAccessToken,
+        user: {
+          id: user.id,
+          phone: user.phone,
+          role: user.role,
+          is_active: user.is_active,
+          points: user.points || 0
+        }
+      },
+      message: "Token refreshed successfully"
+    });
+  } catch (error) {
+    console.error('Refresh token error:', error);
+    return sendApiResponse(res, apiResponses.serverError("Internal server error"));
   }
 } 
