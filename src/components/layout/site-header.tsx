@@ -198,7 +198,7 @@ export default function SiteHeader({ className }: HeaderProps) {
           <div className="flex-shrink-0">
             <Link href="/" className="flex items-center">
               <img
-                src="/hanie-logo.png"
+                src={theme === 'light' ? '/hanie-light.png' : '/hanie-dark.png'}
                 alt="Hanie Studio"
                 className="h-12 w-auto"
               />

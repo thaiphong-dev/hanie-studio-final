@@ -98,7 +98,7 @@ export default function AboutPage() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      <main className={`flex-grow pt-24 bg-background text-foreground transition-all duration-1000 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
+      <main className={`flex-grow bg-background text-foreground transition-all duration-1000 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
         {/* Hero Section */}
         <section className="relative h-[70vh] min-h-[500px] flex items-center overflow-hidden">
           <div className="absolute inset-0">

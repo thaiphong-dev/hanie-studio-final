@@ -81,7 +81,7 @@ export default function GalleryPage() {
 
   return (
     <Box className="flex flex-col min-h-screen">
-      <main className="flex-grow pt-24 bg-background text-foreground">
+      <main className="flex-grow bg-background text-foreground">
         {/* Hero Section */}
         <Box className="relative py-20">
           <Box className="absolute inset-0 z-0">

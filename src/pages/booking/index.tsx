@@ -160,7 +160,7 @@ export default function BookingPage() {
     return (
       <ProtectedRoute>
         <div className="flex flex-col min-h-screen">
-          <main className="flex-grow pt-24 bg-background text-foreground">
+          <main className="flex-grow bg-background text-foreground">
           <div className="container-custom py-20">
             <div className="max-w-md mx-auto text-center">
               <div className="w-20 h-20 bg-accent/20 rounded-full flex items-center justify-center mx-auto mb-6">
@@ -204,7 +204,7 @@ export default function BookingPage() {
   return (
     <ProtectedRoute>
       <div className="flex flex-col min-h-screen">
-        <main className="flex-grow pt-24 bg-background text-foreground">
+        <main className="flex-grow bg-background text-foreground">
         <div className="container-custom py-16">
           <div className="max-w-[1200px] mx-auto">
             <h1 className="heading-lg text-center mb-10">

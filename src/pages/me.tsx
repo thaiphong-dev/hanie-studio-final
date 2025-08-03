@@ -129,7 +129,7 @@ export default function MyAccountPage() {
 
   return (
     <Box className="flex flex-col min-h-screen">
-      <main className="flex-grow pt-24 bg-background text-foreground">
+      <main className="flex-grow bg-background text-foreground">
         <Box className="container-custom py-16">
           <Typography variant="h4" className="mb-10 font-bold">
             {language === "en" ? "My Account" : "Tài Khoản Của Tôi"}

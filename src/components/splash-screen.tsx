@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
-import { useTheme } from "next-themes";
+import { useStore } from "@/stores/useStore";
 import AutorenewIcon from "@mui/icons-material/Autorenew"; // or LoopIcon
 
 export function SplashScreen() {
   const [isVisible, setIsVisible] = useState(true);
-  const { theme } = useTheme();
+  const { theme } = useStore();
   const [logo, setLogo] = useState("/hanie-light.png");
-  const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
+    // Update logo based on current theme
     setLogo(theme === "light" ? "/hanie-light.png" : "/hanie-dark.png");
 
     const timer = setTimeout(() => {
@@ -19,14 +19,6 @@ export function SplashScreen() {
 
     return () => clearTimeout(timer);
   }, [theme]);
-
-  useEffect(() => {
-    if (isMounted) {
-      setLogo(theme === "light" ? "/hanie-light.png" : "/hanie-dark.png");
-    } else {
-      setIsMounted(true);
-    }
-  }, [theme, isMounted]);
 
   return (
     <AnimatePresence>
