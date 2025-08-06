@@ -1,578 +1,176 @@
-import { useState, useEffect } from "react";
-import {
-  Card,
-  CardContent,
-  Typography,
-  Button,
-  Tabs,
-  Tab,
-  Box,
-  IconButton,
-} from "@mui/material";
-import {
-  ArrowUpward,
-  ArrowDownward,
-  Star,
-  StarBorder,
-} from "@mui/icons-material";
-import { useStore } from "@/stores/useStore";
-import { formatCurrency } from "@/lib/utils";
-import Link from "next/link";
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/router';
+import { useAuth } from '@/stores/authStore';
+import { AdminLayout } from '@/components/admin/admin-layout';
+import { motion } from 'framer-motion';
+import { BarChart3, Users, MessageCircle, Calendar } from 'lucide-react';
 
-// Chart component (simplified for demo)
-function Chart({
-  data,
-  color = "#e48f99",
-}: {
-  data: number[];
-  color?: string;
-}) {
-  const max = Math.max(...data);
-  const min = Math.min(...data);
-  const range = max - min;
-
-  return (
-    <Box className="w-full h-16 flex items-end gap-1">
-      {data.map((value, i) => {
-        const height = range === 0 ? 50 : ((value - min) / range) * 100;
-        return (
-          <Box
-            key={i}
-            className="flex-1 rounded-sm transition-all hover:opacity-80"
-            sx={{
-              height: `${Math.max(10, height)}%`,
-              backgroundColor: color,
-              opacity: 0.7 + height / 200,
-            }}
-          />
-        );
-      })}
-    </Box>
-  );
-}
-
-export default function AdminDashboard() {
-  const { language } = useStore();
-  const [activeTab, setActiveTab] = useState("overview");
+export default function AdminDashboardPage() {
+  const { isAuthenticated, accessToken, user, isRehydrated } = useAuth();
+  const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
 
-  // Mock data
-  const stats = {
-    totalAppointments: 128,
-    appointmentsChange: 12,
-    totalCustomers: 87,
-    customersChange: 8,
-    totalRevenue: 24500000,
-    revenueChange: 15,
-    averageRating: 4.8,
-    ratingChange: 0.2,
-  };
-
-  const recentAppointments = [
-    {
-      id: "1",
-      customer: "Hanie Nguyen",
-      service: "Anime Foxy",
-      date: "2025-04-10",
-      time: "14:00",
-      status: "confirmed",
-    },
-    {
-      id: "2",
-      customer: "Trang Pham",
-      service: "Gel Nail Extensions",
-      date: "2025-04-09",
-      time: "10:30",
-      status: "completed",
-    },
-    {
-      id: "3",
-      customer: "Minh Tran",
-      service: "Ombre Brows",
-      date: "2025-04-11",
-      time: "16:00",
-      status: "pending",
-    },
-    {
-      id: "4",
-      customer: "Hoa Le",
-      service: "Classic Lashes",
-      date: "2025-04-12",
-      time: "11:00",
-      status: "confirmed",
-    },
-    {
-      id: "5",
-      customer: "Anh Dang",
-      service: "Nail Art",
-      date: "2025-04-08",
-      time: "15:30",
-      status: "cancelled",
-    },
-  ];
-
-  const popularServices = [
-    { name: "Anime Foxy", count: 42, revenue: 12600000 },
-    { name: "Gel Nail Extensions", count: 38, revenue: 4560000 },
-    { name: "Ombre Brows", count: 24, revenue: 43200000 },
-    { name: "Classic Lashes", count: 22, revenue: 4400000 },
-    { name: "Volume Lashes", count: 18, revenue: 5400000 },
-  ];
-
-  // Chart data
-  const revenueData = [12, 18, 15, 22, 30, 28, 35, 42, 38, 40, 48, 50];
-  const appointmentsData = [28, 32, 25, 30, 35, 40, 38, 45, 50, 48, 52, 55];
-  const customersData = [15, 18, 20, 22, 25, 28, 30, 32, 35, 38, 40, 42];
-
-  // Simulate loading
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const checkAdminAccess = () => {
+      // Wait for auth state to be rehydrated from localStorage
+      if (!isRehydrated) {
+        return; // Still rehydrating, don't do anything yet
+      }
+
+      if (!isAuthenticated || !accessToken) {
+        router.push('/login');
+        return;
+      }
+
+      // Check if user has admin role from Zustand state
+      if (user?.role === 'admin') {
+        setIsAdmin(true);
+      } else {
+        router.push('/404');
+      }
+      
       setIsLoading(false);
-    }, 1000);
+    };
 
-    return () => clearTimeout(timer);
-  }, []);
+    checkAdminAccess();
+  }, [isAuthenticated, accessToken, user, router, isRehydrated]);
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "confirmed":
-        return "bg-green-500";
-      case "pending":
-        return "bg-yellow-500";
-      case "completed":
-        return "bg-blue-500";
-      case "cancelled":
-        return "bg-red-500";
-      default:
-        return "bg-gray-500";
-    }
-  };
+  // Show loading while auth is being rehydrated
+  if (!isRehydrated || isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="text-center"
+        >
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-accent mx-auto mb-4"></div>
+          <p className="text-foreground">
+            {!isRehydrated ? 'Loading authentication...' : 'Checking access...'}
+          </p>
+        </motion.div>
+      </div>
+    );
+  }
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString(language === "en" ? "en-US" : "vi-VN", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
+  if (!isAdmin) {
+    return null;
+  }
 
   return (
-    <Box className="space-y-6">
-      <Box className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <Box>
-          <Typography variant="h4" className="font-bold tracking-tight">
-            {language === "en" ? "Dashboard" : "Tổng quan"}
-          </Typography>
-          <Typography color="text.secondary">
-            {language === "en"
-              ? "Welcome back to your admin dashboard"
-              : "Chào mừng quay lại trang quản trị"}
-          </Typography>
-        </Box>
-        <Box className="flex items-center gap-2">
-          <Button variant="outlined" component={Link} href="/admin/settings">
-            {language === "en" ? "Settings" : "Cài đặt"}
-          </Button>
-          <Button
-            variant="contained"
-            component={Link}
-            href="/admin/appointments/new"
-          >
-            {language === "en" ? "New Appointment" : "Lịch hẹn mới"}
-          </Button>
-        </Box>
-      </Box>
+    <AdminLayout currentPage="dashboard">
+      <div className="p-6">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="space-y-6"
+        >
+          {/* Header */}
+          <div>
+            <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
+            <p className="text-muted-foreground">Welcome to Hanie Studio Admin Panel</p>
+          </div>
 
-      <Tabs
-        value={activeTab}
-        onChange={(_, newValue) => setActiveTab(newValue)}
-        className="mb-6"
-      >
-        <Tab
-          label={language === "en" ? "Overview" : "Tổng quan"}
-          value="overview"
-        />
-        <Tab
-          label={language === "en" ? "Analytics" : "Phân tích"}
-          value="analytics"
-        />
-      </Tabs>
-
-      {activeTab === "overview" && (
-        <Box className="space-y-6">
           {/* Stats Cards */}
-          <Box className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* Appointments */}
-            <Card className="overflow-hidden">
-              <CardContent className="pb-2">
-                <Typography
-                  variant="subtitle2"
-                  color="text.secondary"
-                  className="mb-2"
-                >
-                  {language === "en"
-                    ? "Total Appointments"
-                    : "Tổng số lịch hẹn"}
-                </Typography>
-                <Box className="flex justify-between items-center">
-                  <Typography variant="h4" className="font-bold">
-                    {isLoading ? "..." : stats.totalAppointments}
-                  </Typography>
-                  <Box
-                    className={`flex items-center text-xs font-medium ${
-                      stats.appointmentsChange >= 0
-                        ? "text-green-500"
-                        : "text-red-500"
-                    }`}
-                  >
-                    {stats.appointmentsChange >= 0 ? (
-                      <ArrowUpward className="mr-1 h-3 w-3" />
-                    ) : (
-                      <ArrowDownward className="mr-1 h-3 w-3" />
-                    )}
-                    {stats.appointmentsChange}%
-                  </Box>
-                </Box>
-                <Box className="h-10 mt-4">
-                  {!isLoading && (
-                    <Chart data={appointmentsData} color="#e48f99" />
-                  )}
-                </Box>
-              </CardContent>
-            </Card>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.1 }}
+              className="bg-background border border-border rounded-lg p-6 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center space-x-3">
+                <div className="w-12 h-12 bg-blue-500/10 rounded-lg flex items-center justify-center">
+                  <Users className="h-6 w-6 text-blue-500" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">Total Customers</p>
+                  <p className="text-2xl font-bold text-foreground">1,234</p>
+                </div>
+              </div>
+            </motion.div>
 
-            {/* Customers */}
-            <Card className="overflow-hidden">
-              <CardContent className="pb-2">
-                <Typography
-                  variant="subtitle2"
-                  color="text.secondary"
-                  className="mb-2"
-                >
-                  {language === "en" ? "Total Customers" : "Tổng số khách hàng"}
-                </Typography>
-                <Box className="flex justify-between items-center">
-                  <Typography variant="h4" className="font-bold">
-                    {isLoading ? "..." : stats.totalCustomers}
-                  </Typography>
-                  <Box
-                    className={`flex items-center text-xs font-medium ${
-                      stats.customersChange >= 0
-                        ? "text-green-500"
-                        : "text-red-500"
-                    }`}
-                  >
-                    {stats.customersChange >= 0 ? (
-                      <ArrowUpward className="mr-1 h-3 w-3" />
-                    ) : (
-                      <ArrowDownward className="mr-1 h-3 w-3" />
-                    )}
-                    {stats.customersChange}%
-                  </Box>
-                </Box>
-                <Box className="h-10 mt-4">
-                  {!isLoading && <Chart data={customersData} color="#94a3b8" />}
-                </Box>
-              </CardContent>
-            </Card>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.2 }}
+              className="bg-background border border-border rounded-lg p-6 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center space-x-3">
+                <div className="w-12 h-12 bg-green-500/10 rounded-lg flex items-center justify-center">
+                  <MessageCircle className="h-6 w-6 text-green-500" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">Active Chats</p>
+                  <p className="text-2xl font-bold text-foreground">56</p>
+                </div>
+              </div>
+            </motion.div>
 
-            {/* Revenue */}
-            <Card className="overflow-hidden">
-              <CardContent className="pb-2">
-                <Typography
-                  variant="subtitle2"
-                  color="text.secondary"
-                  className="mb-2"
-                >
-                  {language === "en" ? "Total Revenue" : "Tổng doanh thu"}
-                </Typography>
-                <Box className="flex justify-between items-center">
-                  <Typography variant="h4" className="font-bold">
-                    {isLoading ? "..." : formatCurrency(stats.totalRevenue)}
-                  </Typography>
-                  <Box
-                    className={`flex items-center text-xs font-medium ${
-                      stats.revenueChange >= 0
-                        ? "text-green-500"
-                        : "text-red-500"
-                    }`}
-                  >
-                    {stats.revenueChange >= 0 ? (
-                      <ArrowUpward className="mr-1 h-3 w-3" />
-                    ) : (
-                      <ArrowDownward className="mr-1 h-3 w-3" />
-                    )}
-                    {stats.revenueChange}%
-                  </Box>
-                </Box>
-                <Box className="h-10 mt-4">
-                  {!isLoading && <Chart data={revenueData} color="#10b981" />}
-                </Box>
-              </CardContent>
-            </Card>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.3 }}
+              className="bg-background border border-border rounded-lg p-6 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center space-x-3">
+                <div className="w-12 h-12 bg-purple-500/10 rounded-lg flex items-center justify-center">
+                  <Calendar className="h-6 w-6 text-purple-500" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">Today&apos;s Bookings</p>
+                  <p className="text-2xl font-bold text-foreground">23</p>
+                </div>
+              </div>
+            </motion.div>
 
-            {/* Rating */}
-            <Card className="overflow-hidden">
-              <CardContent className="pb-2">
-                <Typography
-                  variant="subtitle2"
-                  color="text.secondary"
-                  className="mb-2"
-                >
-                  {language === "en" ? "Average Rating" : "Đánh giá trung bình"}
-                </Typography>
-                <Box className="flex justify-between items-center">
-                  <Typography variant="h4" className="font-bold">
-                    {isLoading ? "..." : stats.averageRating}
-                  </Typography>
-                  <Box
-                    className={`flex items-center text-xs font-medium ${
-                      stats.ratingChange >= 0
-                        ? "text-green-500"
-                        : "text-red-500"
-                    }`}
-                  >
-                    {stats.ratingChange >= 0 ? (
-                      <ArrowUpward className="mr-1 h-3 w-3" />
-                    ) : (
-                      <ArrowDownward className="mr-1 h-3 w-3" />
-                    )}
-                    {stats.ratingChange}
-                  </Box>
-                </Box>
-                <Box className="flex items-center gap-1 mt-4">
-                  {[...Array(5)].map((_, i) => (
-                    <IconButton
-                      key={i}
-                      size="small"
-                      sx={{
-                        color:
-                          i < Math.floor(stats.averageRating)
-                            ? "#e48f99"
-                            : "#e2e8f0",
-                      }}
-                    >
-                      {i < Math.floor(stats.averageRating) ? (
-                        <Star fontSize="small" />
-                      ) : (
-                        <StarBorder fontSize="small" />
-                      )}
-                    </IconButton>
-                  ))}
-                </Box>
-              </CardContent>
-            </Card>
-          </Box>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.4 }}
+              className="bg-background border border-border rounded-lg p-6 hover:shadow-lg transition-shadow"
+            >
+              <div className="flex items-center space-x-3">
+                <div className="w-12 h-12 bg-orange-500/10 rounded-lg flex items-center justify-center">
+                  <BarChart3 className="h-6 w-6 text-orange-500" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">Revenue</p>
+                  <p className="text-2xl font-bold text-foreground">$12,345</p>
+                </div>
+              </div>
+            </motion.div>
+          </div>
 
-          {/* Recent Appointments */}
-          <Card>
-            <CardContent>
-              <Typography variant="h6" className="mb-2">
-                {language === "en" ? "Recent Appointments" : "Lịch hẹn gần đây"}
-              </Typography>
-              <Typography color="text.secondary" className="mb-4">
-                {language === "en"
-                  ? "You have 128 total appointments this month"
-                  : "Bạn có 128 lịch hẹn trong tháng này"}
-              </Typography>
-              <Box className="space-y-8">
-                {recentAppointments.map((appointment) => (
-                  <Box key={appointment.id} className="flex items-center">
-                    <Box className="flex-1 space-y-1">
-                      <Typography variant="subtitle2">
-                        {appointment.customer}
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {appointment.service}
-                      </Typography>
-                    </Box>
-                    <Box className="flex items-center gap-2">
-                      <Box className="text-right">
-                        <Typography variant="subtitle2">
-                          {formatDate(appointment.date)}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {appointment.time}
-                        </Typography>
-                      </Box>
-                      <Box
-                        className={`w-3 h-3 rounded-full ${getStatusColor(
-                          appointment.status
-                        )}`}
-                      />
-                    </Box>
-                  </Box>
-                ))}
-              </Box>
-              <Box className="mt-6 text-center">
-                <Button
-                  variant="outlined"
-                  component={Link}
-                  href="/admin/appointments"
-                >
-                  {language === "en"
-                    ? "View all appointments"
-                    : "Xem tất cả lịch hẹn"}
-                </Button>
-              </Box>
-            </CardContent>
-          </Card>
-
-          {/* Popular Services */}
-          <Card>
-            <CardContent>
-              <Typography variant="h6" className="mb-2">
-                {language === "en" ? "Popular Services" : "Dịch vụ phổ biến"}
-              </Typography>
-              <Typography color="text.secondary" className="mb-4">
-                {language === "en"
-                  ? "Top performing services by bookings"
-                  : "Dịch vụ được đặt nhiều nhất"}
-              </Typography>
-              <Box className="space-y-8">
-                {popularServices.map((service) => (
-                  <Box key={service.name} className="flex items-center">
-                    <Box className="flex-1 space-y-1">
-                      <Typography variant="subtitle2">
-                        {service.name}
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {service.count}{" "}
-                        {language === "en" ? "bookings" : "lượt đặt"}
-                      </Typography>
-                    </Box>
-                    <Typography variant="subtitle2">
-                      {formatCurrency(service.revenue)}
-                    </Typography>
-                  </Box>
-                ))}
-              </Box>
-              <Box className="mt-6 text-center">
-                <Button
-                  variant="outlined"
-                  component={Link}
-                  href="/admin/services"
-                >
-                  {language === "en"
-                    ? "View all services"
-                    : "Xem tất cả dịch vụ"}
-                </Button>
-              </Box>
-            </CardContent>
-          </Card>
-        </Box>
-      )}
-
-      {activeTab === "analytics" && (
-        <Box className="space-y-6">
-          <Card>
-            <CardContent>
-              <Typography variant="h6" className="mb-2">
-                {language === "en"
-                  ? "Revenue Analytics"
-                  : "Phân tích doanh thu"}
-              </Typography>
-              <Typography color="text.secondary" className="mb-4">
-                {language === "en"
-                  ? "Monthly revenue for the current year"
-                  : "Doanh thu hàng tháng trong năm hiện tại"}
-              </Typography>
-              <Box className="h-[300px] flex items-end">
-                {!isLoading && (
-                  <Box className="w-full grid grid-cols-12 gap-2 items-end">
-                    {revenueData.map((value, i) => {
-                      const height = (value / Math.max(...revenueData)) * 100;
-                      const months =
-                        language === "en"
-                          ? [
-                              "Jan",
-                              "Feb",
-                              "Mar",
-                              "Apr",
-                              "May",
-                              "Jun",
-                              "Jul",
-                              "Aug",
-                              "Sep",
-                              "Oct",
-                              "Nov",
-                              "Dec",
-                            ]
-                          : [
-                              "T1",
-                              "T2",
-                              "T3",
-                              "T4",
-                              "T5",
-                              "T6",
-                              "T7",
-                              "T8",
-                              "T9",
-                              "T10",
-                              "T11",
-                              "T12",
-                            ];
-
-                      return (
-                        <Box key={i} className="flex flex-col items-center">
-                          <Box
-                            className="w-full rounded-t-sm bg-accent hover:bg-accent/90 transition-all"
-                            sx={{ height: `${Math.max(10, height * 2)}px` }}
-                          />
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            className="mt-2"
-                          >
-                            {months[i]}
-                          </Typography>
-                        </Box>
-                      );
-                    })}
-                  </Box>
-                )}
-              </Box>
-            </CardContent>
-          </Card>
-
-          <Box className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Card>
-              <CardContent>
-                <Typography variant="h6" className="mb-4">
-                  {language === "en"
-                    ? "Appointments by Service"
-                    : "Lịch hẹn theo dịch vụ"}
-                </Typography>
-                <Box className="h-[200px] flex items-center justify-center">
-                  <Typography color="text.secondary">
-                    {language === "en"
-                      ? "Detailed charts will be available here"
-                      : "Biểu đồ chi tiết sẽ có tại đây"}
-                  </Typography>
-                </Box>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent>
-                <Typography variant="h6" className="mb-4">
-                  {language === "en"
-                    ? "Customer Growth"
-                    : "Tăng trưởng khách hàng"}
-                </Typography>
-                <Box className="h-[200px] flex items-center justify-center">
-                  <Typography color="text.secondary">
-                    {language === "en"
-                      ? "Detailed charts will be available here"
-                      : "Biểu đồ chi tiết sẽ có tại đây"}
-                  </Typography>
-                </Box>
-              </CardContent>
-            </Card>
-          </Box>
-        </Box>
-      )}
-    </Box>
+          {/* Recent Activity */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.5 }}
+            className="bg-background border border-border rounded-lg p-6"
+          >
+            <h2 className="text-xl font-semibold text-foreground mb-4">Recent Activity</h2>
+            <div className="space-y-4">
+              <div className="flex items-center space-x-3 p-3 bg-muted/30 rounded-lg">
+                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                <p className="text-sm text-foreground">New customer registration: Nguyễn Thị Anh</p>
+                <span className="text-xs text-muted-foreground ml-auto">2 min ago</span>
+              </div>
+              <div className="flex items-center space-x-3 p-3 bg-muted/30 rounded-lg">
+                <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
+                <p className="text-sm text-foreground">New booking: Nail service for 3:00 PM</p>
+                <span className="text-xs text-muted-foreground ml-auto">15 min ago</span>
+              </div>
+              <div className="flex items-center space-x-3 p-3 bg-muted/30 rounded-lg">
+                <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
+                <p className="text-sm text-foreground">New chat message from customer</p>
+                <span className="text-xs text-muted-foreground ml-auto">1 hour ago</span>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      </div>
+    </AdminLayout>
   );
 }

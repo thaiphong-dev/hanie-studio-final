@@ -9,7 +9,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { phone, password, full_name, address = "" } = req.body;
+    const { phone, password, full_name, address = "", role = "customer" } = req.body;
 
     if (!phone || !password || !full_name) {
       return sendApiResponse(res, apiResponses.badRequest("Phone, password, and full name are required"));
@@ -26,6 +26,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return sendApiResponse(res, apiResponses.badRequest("Password must be at least 6 characters long"));
     }
 
+    // Validate role
+    const validRoles = ['customer', 'admin'];
+    if (!validRoles.includes(role)) {
+      return sendApiResponse(res, apiResponses.badRequest("Invalid role. Must be 'customer' or 'admin'"));
+    }
+
     // Hash password
     const hashedPassword = bcrypt.hashSync(password, 12);
 
@@ -35,6 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       p_password_hash: hashedPassword,
       p_full_name: full_name,
       p_address: address,
+      p_role: role
     });
 
     if (error) {

@@ -1,34 +1,34 @@
-import { Toaster } from "sonner";
-import { QueryClientProvider } from "../providers/query-client-provider";
-import { ThemeProvider } from "../providers/theme-provider";
-import { AuthWatcher } from "../tokenWatcher";
-import { SiteFooter } from "./site-footer";
+import { QueryClientProvider } from "@/components/providers/query-client-provider";
+import { ThemeProvider } from "@/components/providers/theme-provider";
 import SiteHeader from "./site-header";
+import { SiteFooter } from "./site-footer";
+import { Toaster } from "sonner";
 import { SplashScreen } from "../splash-screen";
 import MobileMenuFooter from "./mobile-menu-footer";
+import { ChatBubble } from "../chat-bubble";
+import { AuthWatcher } from "../tokenWatcher";
 
 export function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col min-h-screen">
-      <ThemeProvider>
-        <QueryClientProvider>
-          <AuthWatcher />
-          <SiteHeader />
-          <main className="flex-1 pb-20 md:pb-0">
-            {children}
-          </main>
-          <SiteFooter />
-          
-          {/* Mobile Menu Footer - Only visible on mobile and tablet */}
-          <div className="md:hidden">
-            <MobileMenuFooter />
-          </div>
-        </QueryClientProvider>
-        <Toaster />
-        {/* <ChatBubble /> */}
-        {/* <ScrollToTop /> */}
-        <SplashScreen />
-      </ThemeProvider>
-    </div>
+    <ThemeProvider>
+      <QueryClientProvider>
+        <AuthWatcher />
+        <SiteHeader />
+        <main className="min-h-screen bg-background text-foreground">
+          {children}
+        </main>
+        <SiteFooter />
+
+        {/* Mobile Menu Footer - Only visible on mobile and tablet */}
+        <div className="md:hidden">
+          <MobileMenuFooter />
+        </div>
+
+        {/* Chat Bubble - Visible on all devices */}
+        <ChatBubble />
+      </QueryClientProvider>
+      <Toaster />
+      <SplashScreen />
+    </ThemeProvider>
   );
 }

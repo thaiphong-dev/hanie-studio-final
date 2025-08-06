@@ -1,346 +1,366 @@
-import React, { useState, useEffect, useRef } from "react";
+'use client';
 
-import {
-  InputBase,
-  Avatar,
-  IconButton,
-  Typography,
-  Box,
-  Paper,
-} from "@mui/material";
+import { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { MessageCircle, Send, X } from 'lucide-react';
+import { useAuth } from '@/stores/authStore';
+import { useStore } from '@/stores/useStore';
+import { supabase } from '@/lib/supabaseClient';
 
-import MessageIcon from "@mui/icons-material/Message";
-import CloseIcon from "@mui/icons-material/Close";
-import SendIcon from "@mui/icons-material/Send";
-import AttachFileIcon from "@mui/icons-material/AttachFile";
-import InsertEmoticonIcon from "@mui/icons-material/InsertEmoticon";
-
-import { useStore } from "@/stores/useStore";
-import { useAuth } from "@/stores/authStore";
-
-interface Message {
+interface ChatMessage {
   id: string;
+  sender: 'user' | 'hanie';
+  sender_name: string;
   content: string;
-  sender: "user" | "admin";
-  timestamp: Date;
+  image_url?: string;
+  sent_at: string;
 }
 
 export function ChatBubble() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [newMessage, setNewMessage] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { isAuthenticated, user, accessToken } = useAuth();
   const { language } = useStore();
-  const { user } = useAuth();
+  const [isOpen, setIsOpen] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [newMessage, setNewMessage] = useState('');
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (messages.length === 0) {
-      setMessages([
-        {
-          id: "welcome",
-          content:
-            language === "en"
-              ? "Hello! How can we help you today?"
-              : "Xin chào! Chúng tôi có thể giúp gì cho bạn hôm nay?",
-          sender: "admin",
-          timestamp: new Date(),
-        },
-      ]);
+  const toggleChat = () => {
+    if (!isAuthenticated) {
+      // Redirect to login if not authenticated
+      window.location.href = '/login';
+      return;
     }
-  }, [language, messages.length]);
+    setIsOpen(!isOpen);
+  };
 
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const loadChatHistory = async () => {
+    try {
+      if (!accessToken) {
+        console.error('No access token found');
+        return;
+      }
+
+      const response = await fetch('/api/chat/sessions', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${accessToken}`,
+        },
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data.session_id) {
+          setSessionId(data.session_id);
+          await loadMessages(data.session_id);
+        }
+      } else if (response.status === 401) {
+        console.log('Token expired, attempting to refresh...');
+        // Try to refresh token
+        try {
+          const refreshResponse = await fetch('/api/auth/refresh', {
+            method: 'POST',
+            credentials: 'include',
+          });
+          
+          if (refreshResponse.ok) {
+            // Token refreshed successfully
+            console.log('Token refreshed successfully');
+            // Retry the original request
+            await loadChatHistory();
+          } else {
+            console.error('Failed to refresh token');
+            // Redirect to login
+            window.location.href = '/login';
+          }
+        } catch (refreshError) {
+          console.error('Error refreshing token:', refreshError);
+          window.location.href = '/login';
+        }
+      } else {
+        console.error('Failed to load chat history:', response.status, response.statusText);
+      }
+    } catch (error) {
+      console.error('Error loading chat history:', error);
+    }
+  };
+
+  const loadMessages = async (sessionId: string) => {
+    try {
+      if (!accessToken) {
+        console.error('No access token found');
+        return;
+      }
+
+      const response = await fetch(`/api/chat/messages?session_id=${sessionId}`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${accessToken}`,
+        },
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setMessages(data.messages || []);
+      } else {
+        console.error('Failed to load messages:', response.status, response.statusText);
+      }
+    } catch (error) {
+      console.error('Error loading messages:', error);
+    }
+  };
+
+  const sendMessage = async () => {
+    if (!newMessage.trim() || !isAuthenticated) return;
+
+    const messageToSend = newMessage.trim();
+    setNewMessage('');
+
+    // Add message to UI immediately for better UX
+    const tempMessage: ChatMessage = {
+      id: Date.now().toString(),
+      sender: 'user',
+      sender_name: user?.fullName || 'User',
+      content: messageToSend,
+      sent_at: new Date().toISOString(),
+    };
+
+    setMessages(prev => [...prev, tempMessage]);
+    scrollToBottom();
+
+    try {
+      if (!accessToken) {
+        console.error('No access token found');
+        return;
+      }
+
+      const response = await fetch('/api/chat/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          session_id: sessionId,
+          content: messageToSend,
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data.session_id && !sessionId) {
+          setSessionId(data.session_id);
+        }
+        
+        // Replace temp message with real message from server
+        setMessages(prev => 
+          prev.map(msg => 
+            msg.id === tempMessage.id ? { ...tempMessage, id: data.user_message?.id || tempMessage.id } : msg
+          )
+        );
+        
+        // Add admin response if provided
+        if (data.admin_response) {
+          const adminMessage: ChatMessage = {
+            id: (Date.now() + 1).toString(),
+            sender: 'hanie',
+            sender_name: 'Hanie Studio',
+            content: data.admin_response,
+            sent_at: new Date().toISOString(),
+          };
+          setMessages(prev => [...prev, adminMessage]);
+          scrollToBottom();
+        }
+      } else {
+        console.error('Failed to send message:', response.status, response.statusText);
+        // Remove temp message if failed
+        setMessages(prev => prev.filter(msg => msg.id !== tempMessage.id));
+      }
+    } catch (error) {
+      console.error('Error sending message:', error);
+      // Remove temp message if failed
+      setMessages(prev => prev.filter(msg => msg.id !== tempMessage.id));
+    }
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  };
+
+  // Setup realtime subscription for chat messages
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (!sessionId || !isAuthenticated) return;
+
+    const channel = supabase
+      .channel(`chat_messages_${sessionId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: `session_id=eq.${sessionId}`,
+        },
+        (payload) => {
+          const newMessage = payload.new as ChatMessage;
+          
+          // Only add if it's from admin and not already in the list
+          if (newMessage.sender === 'hanie') {
+            setMessages(prev => {
+              // Check if message already exists
+              const exists = prev.some(msg => msg.id === newMessage.id);
+              if (!exists) {
+                return [...prev, newMessage];
+              }
+              return prev;
+            });
+            scrollToBottom();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [sessionId, isAuthenticated]);
+
+  // Load chat history when authenticated
+  useEffect(() => {
+    if (isAuthenticated && isOpen) {
+      loadChatHistory();
+    }
+  }, [isAuthenticated, isOpen]);
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    scrollToBottom();
   }, [messages]);
 
-  const simulateAdminResponse = () => {
-    setIsTyping(true);
-    setTimeout(() => {
-      const responses = [
-        language === "en"
-          ? "Thank you for your message! Our team will get back to you shortly."
-          : "Cảm ơn tin nhắn của bạn! Đội ngũ của chúng tôi sẽ phản hồi sớm.",
-        language === "en"
-          ? "We appreciate your inquiry. Is there anything else you'd like to know?"
-          : "Chúng tôi đánh giá cao câu hỏi của bạn. Bạn có muốn biết thêm điều gì khác không?",
-        language === "en"
-          ? "Got it! We'll look into this for you right away."
-          : "Đã hiểu! Chúng tôi sẽ xem xét vấn đề này ngay lập tức.",
-      ];
-
-      const randomResponse =
-        responses[Math.floor(Math.random() * responses.length)];
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now().toString(),
-          content: randomResponse,
-          sender: "admin",
-          timestamp: new Date(),
-        },
-      ]);
-      setIsTyping(false);
-    }, 2000);
-  };
-
-  const handleSendMessage = () => {
-    if (!newMessage.trim()) return;
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: Date.now().toString(),
-        content: newMessage,
-        sender: "user",
-        timestamp: new Date(),
-      },
-    ]);
-    setNewMessage("");
-    simulateAdminResponse();
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSendMessage();
-    }
-  };
-
-  // const formatTime = (date: Date) => {
-  //   return date.toLocaleTimeString(language === "en" ? "en-US" : "vi-VN", {
-  //     hour: "2-digit",
-  //     minute: "2-digit",
-  //   });
-  // };
-
-  // Helper to get user initials
-  const getUserInitials = (name: string) =>
-    name
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .toUpperCase();
-
   return (
-    <>
+    <div className="fixed bottom-[80px] right-4 z-50">
       {/* Chat Bubble Button */}
-      {!isOpen && (
-        <IconButton
-          onClick={() => setIsOpen(true)}
-          aria-label={language === "en" ? "Open chat" : "Mở chat"}
-          color="primary"
-          size="large"
-          className="fixed bottom-6 right-6 z-50 bg-accent text-white rounded-full shadow-lg hover:bg-accent/90 transition-transform"
-          sx={{
-            width: 56,
-            height: 56,
-            bgcolor: "primary.main",
-            "&:hover": { bgcolor: "primary.dark" },
-            transform: isOpen ? "scale(0)" : "scale(1)",
-            transition: "transform 0.3s",
-          }}
-        >
-          <MessageIcon fontSize="medium" />
-        </IconButton>
-      )}
+      <motion.button
+        data-chat-bubble
+        onClick={toggleChat}
+        className="bg-accent text-accent-foreground p-4 rounded-full shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-110"
+        whileHover={{ scale: 1.1 }}
+        whileTap={{ scale: 0.9 }}
+      >
+        <MessageCircle className="h-6 w-6" />
+      </motion.button>
 
       {/* Chat Window */}
-      <Paper
-        elevation={8}
-        className={`!text-foreground fixed bottom-0 right-0 z-50 w-full sm:w-96 bg-background border  rounded-t-lg shadow-xl transition-transform duration-300`}
-        sx={{
-          maxHeight: "80vh",
-          transform: isOpen ? "translateY(0)" : "translateY(100%)",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {/* Chat Header */}
-        <Box
-          display="flex"
-          alignItems="center"
-          justifyContent="space-between"
-          p={2}
-          borderBottom={1}
-          borderColor="divider"
-        >
-          <Box display="flex" alignItems="center" gap={2}>
-            <Avatar alt="Admin" src="/images/admin-avatar.jpg" />
-            <Box>
-              <Typography
-                variant="subtitle1"
-                color="textPrimary"
-                fontWeight="medium"
-              >
-                Hanie Studio
-              </Typography>
-              <Typography variant="caption" color="textSecondary">
-                {language === "en" ? "Customer Support" : "Hỗ Trợ Khách Hàng"}
-              </Typography>
-            </Box>
-          </Box>
-          <IconButton onClick={() => setIsOpen(false)} size="large">
-            <CloseIcon />
-          </IconButton>
-        </Box>
-
-        {/* Chat Messages */}
-        <Box
-          sx={{
-            p: 2,
-            overflowY: "auto",
-            flexGrow: 1,
-            minHeight: 300,
-            maxHeight: "60vh",
-          }}
-        >
-          {messages.map((message) => (
-            <Box
-              key={message.id}
-              display="flex"
-              justifyContent={
-                message.sender === "user" ? "flex-end" : "flex-start"
-              }
-              mb={2}
-              alignItems="flex-end"
-              gap={1}
-            >
-              {message.sender === "admin" && (
-                <Avatar alt="Admin" src="/images/admin-avatar.jpg" />
-              )}
-              <Box
-                sx={{
-                  bgcolor:
-                    message.sender === "user" ? "primary.main" : "grey.300",
-                  color:
-                    message.sender === "user"
-                      ? "primary.contrastText"
-                      : "text.primary",
-                  borderRadius: 2,
-                  px: 2,
-                  py: 1,
-                  maxWidth: "80%",
-                  display: "inline-block",
-                }}
-              >
-                <Typography variant="body2">{message.content}</Typography>
-              </Box>
-              {message.sender === "user" && user && (
-                <Avatar alt={user.fullName || ""} src={user.avatar || ""}>
-                  {!user.avatar && getUserInitials(user.fullName || "")}
-                </Avatar>
-              )}
-            </Box>
-          ))}
-
-          {/* Typing indicator */}
-          {isTyping && (
-            <Box display="flex" alignItems="center" mb={2} gap={1}>
-              <Avatar alt="Admin" src="/images/admin-avatar.jpg" />
-              <Box
-                sx={{
-                  bgcolor: "grey.300",
-                  borderRadius: 2,
-                  px: 2,
-                  py: 1,
-                  display: "flex",
-                  gap: 0.5,
-                }}
-              >
-                <Box
-                  sx={{
-                    width: 8,
-                    height: 8,
-                    bgcolor: "grey.600",
-                    borderRadius: "50%",
-                    animation: "bounce 1.4s infinite ease-in-out",
-                    animationDelay: "0ms",
-                  }}
-                />
-                <Box
-                  sx={{
-                    width: 8,
-                    height: 8,
-                    bgcolor: "grey.600",
-                    borderRadius: "50%",
-                    animation: "bounce 1.4s infinite ease-in-out",
-                    animationDelay: "200ms",
-                  }}
-                />
-                <Box
-                  sx={{
-                    width: 8,
-                    height: 8,
-                    bgcolor: "grey.600",
-                    borderRadius: "50%",
-                    animation: "bounce 1.4s infinite ease-in-out",
-                    animationDelay: "400ms",
-                  }}
-                />
-              </Box>
-            </Box>
-          )}
-
-          <div ref={messagesEndRef} />
-        </Box>
-
-        {/* Chat Input */}
-        <Box
-          component="form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSendMessage();
-          }}
-          p={2}
-          borderTop={1}
-          borderColor="divider"
-          display="flex"
-          alignItems="center"
-          gap={1}
-        >
-          <IconButton size="large" color="primary">
-            <AttachFileIcon />
-          </IconButton>
-
-          <InputBase
-            placeholder={
-              language === "en" ? "Type a message..." : "Nhập tin nhắn..."
-            }
-            value={newMessage}
-            onChange={(e) => setNewMessage(e.target.value)}
-            onKeyDown={handleKeyDown}
-            sx={{ flexGrow: 1 }}
-            multiline
-            maxRows={4}
-            inputProps={{ "aria-label": "chat input" }}
-          />
-
-          <IconButton size="large" color="primary">
-            <InsertEmoticonIcon />
-          </IconButton>
-
-          <IconButton
-            type="submit"
-            size="large"
-            color="primary"
-            disabled={!newMessage.trim()}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.8, y: 20 }}
+            transition={{ duration: 0.2 }}
+            className="absolute bottom-16 right-0 w-80 h-96 bg-background border border-border rounded-lg shadow-2xl flex flex-col"
           >
-            <SendIcon />
-          </IconButton>
-        </Box>
-      </Paper>
+            {/* Chat Header */}
+            <div className="flex items-center justify-between p-4 border-b border-border">
+              <div className="flex items-center space-x-2">
+                <div className="w-8 h-8 bg-accent rounded-full flex items-center justify-center">
+                  <MessageCircle className="h-4 w-4 text-accent-foreground" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-foreground">
+                    {language === 'en' ? 'Chat Support' : 'Hỗ trợ trực tuyến'}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {language === 'en' ? 'We\'re here to help!' : 'Chúng tôi sẵn sàng hỗ trợ!'}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsOpen(false)}
+                className="p-1 rounded-lg hover:bg-muted transition-colors"
+              >
+                <X className="h-4 w-4 text-foreground" />
+              </button>
+            </div>
 
-      {/* Styles for bounce animation */}
-      <style>
-        {`
-          @keyframes bounce {
-            0%, 80%, 100% { transform: scale(0); }
-            40% { transform: scale(1); }
-          }
-        `}
-      </style>
-    </>
+            {/* Messages */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {messages.length === 0 ? (
+                <div className="text-center py-8">
+                  <MessageCircle className="h-12 w-12 text-accent mx-auto mb-4" />
+                  <h3 className="font-semibold text-foreground mb-2">
+                    {language === 'en' ? 'Start a conversation' : 'Bắt đầu cuộc trò chuyện'}
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    {language === 'en' 
+                      ? 'How can we help you today?' 
+                      : 'Chúng tôi có thể giúp gì cho bạn hôm nay?'
+                    }
+                  </p>
+                </div>
+              ) : (
+                messages.map((message) => (
+                  <motion.div
+                    key={message.id}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className={`flex ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div className={`max-w-xs px-3 py-2 rounded-lg ${
+                      message.sender === 'user'
+                        ? 'bg-accent text-accent-foreground'
+                        : 'bg-muted text-foreground'
+                    }`}>
+                      <p className="text-sm">{message.content}</p>
+                      <p className={`text-xs mt-1 ${
+                        message.sender === 'user' 
+                          ? 'text-accent-foreground/70' 
+                          : 'text-muted-foreground'
+                      }`}>
+                        {new Date(message.sent_at).toLocaleTimeString('vi-VN', {
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}
+                      </p>
+                    </div>
+                  </motion.div>
+                ))
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Message Input */}
+            <div className="p-4 border-t border-border">
+              <div className="flex items-center space-x-2">
+                <input
+                  type="text"
+                  value={newMessage}
+                  onChange={(e) => setNewMessage(e.target.value)}
+                  onKeyPress={handleKeyPress}
+                  placeholder={language === 'en' ? 'Type a message...' : 'Nhập tin nhắn...'}
+                  className="flex-1 px-3 py-2 bg-muted border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-accent/50 focus:border-accent text-foreground placeholder-muted-foreground text-sm"
+                />
+                <button
+                  onClick={sendMessage}
+                  disabled={!newMessage.trim()}
+                  className="p-2 bg-accent text-accent-foreground rounded-lg hover:bg-accent/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

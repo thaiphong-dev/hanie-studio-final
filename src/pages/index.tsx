@@ -1,4 +1,5 @@
 import { Button } from "@/components/common/button";
+import { Button as MuiButton } from "@mui/material";
 import ServicePreviewCard from "@/components/service-preview-card";
 import TestimonialCard from "@/components/testimonial-card";
 import { translations } from "@/lib/utils";
@@ -15,7 +16,7 @@ export default function Home() {
     <div className="flex flex-col min-h-full w-full bg-background text-foreground">
       {/* <SiteHeader /> */}
 
-      <main className="flex-grow pt-20">
+      <main className="flex-grow">
         {/* Hero Section */}
         <section className="relative h-[90vh] md:h-[70vh] flex items-center">
           <div className="absolute inset-0 z-0">
@@ -37,15 +38,19 @@ export default function Home() {
                 {t.hero.subtitle[language]}
               </p>
               <div className="flex flex-col sm:flex-row gap-4">
-                <Button className="transition-all hover:scale-105 cursor-pointer">
+                <MuiButton  variant="contained"
+                     size="large"
+                     className="transition-all hover:scale-105 cursor-pointer">
                   <Link href="/booking">{t.hero.bookButton[language]}</Link>
-                </Button>
-                <Button
-                  variant="outlined"
-                  className="bg-white/10 backdrop-blur-sm border-white/20 text-white hover:bg-white/20 hover:text-white transition-all hover:scale-105 cursor-pointer"
+                </MuiButton>
+                <MuiButton
+                     variant="contained"
+                     size="large"
+                     className="transition-all hover:scale-105 cursor-pointer"
+               
                 >
                   <Link href="/services">{t.hero.exploreButton[language]}</Link>
-                </Button>
+                </MuiButton>
               </div>
             </div>
           </div>
@@ -108,13 +113,13 @@ export default function Home() {
                 <p className="body-base text-muted-foreground mb-8">
                   {t.about.description2[language]}
                 </p>
-                <Button
+                <MuiButton
                   variant="outlined"
                   size="large"
                   className="transition-all hover:scale-105 cursor-pointer"
                 >
                   <Link href="/about">{t.about.button[language]}</Link>
-                </Button>
+                </MuiButton>
               </div>
             </div>
           </div>
@@ -144,7 +149,7 @@ export default function Home() {
             </div>
 
             <div className="text-center mt-10">
-              <Button
+              <MuiButton
                 variant="outlined"
                 size="large"
                 className="transition-all hover:scale-105 cursor-pointer"
@@ -152,7 +157,7 @@ export default function Home() {
                 <Link href="/testimonials">
                   {t.testimonials.button[language]}
                 </Link>
-              </Button>
+              </MuiButton>
             </div>
           </div>
         </section>

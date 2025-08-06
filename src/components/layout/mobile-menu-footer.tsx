@@ -1,25 +1,25 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useStore } from '@/stores/useStore';
+import { useAuth } from '@/stores/authStore';
 import { 
   Home, 
   Sparkles, 
   Image, 
   Info, 
   Phone, 
-  Calendar,
-  User,
-  ChevronUp,
+  Calendar, 
+  User, 
+  ChevronUp, 
   Globe,
   Settings,
-  Heart,
   Sun,
-  Moon
+  Moon,
+  Heart
 } from 'lucide-react';
-import { useAuth } from '@/stores/authStore';
-import { useStore } from '@/stores/useStore';
+import Link from 'next/link';
 
 interface MobileMenuFooterProps {
   className?: string;
@@ -32,6 +32,7 @@ const MobileMenuFooter: React.FC<MobileMenuFooterProps> = ({ className }) => {
   const [lastScrollY, setLastScrollY] = useState(0);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
+  const footerRef = useRef<HTMLDivElement>(null);
 
   // Scroll handling with debounce and auto-show
   useEffect(() => {
@@ -47,6 +48,7 @@ const MobileMenuFooter: React.FC<MobileMenuFooterProps> = ({ className }) => {
       // Hide menu when scrolling down, show when scrolling up
       if (currentScrollY > lastScrollY && currentScrollY > 100) {
         setIsVisible(false);
+        setIsExpanded(false); // Always collapse when hiding
       } else if (currentScrollY < lastScrollY) {
         setIsVisible(true);
       }
@@ -66,14 +68,14 @@ const MobileMenuFooter: React.FC<MobileMenuFooterProps> = ({ className }) => {
         setIsScrolling(false);
       }, 150);
       
-      // Auto-show menu after 2 seconds of scroll stop
+      // Auto-show menu after 1 second of scroll stop
       autoShowTimeoutId = setTimeout(() => {
         if (!isScrolling && !isVisible) {
           setIsVisible(true);
           // Reset to default state (collapsed)
           setIsExpanded(false);
         }
-      }, 2000);
+      }, 1000);
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
@@ -89,14 +91,38 @@ const MobileMenuFooter: React.FC<MobileMenuFooterProps> = ({ className }) => {
     };
   }, [lastScrollY, isScrolling, isVisible]);
 
+  // Handle click outside to collapse
+  const handleClickOutside = useCallback((event: MouseEvent) => {
+    if (footerRef.current && !footerRef.current.contains(event.target as Node)) {
+      setIsExpanded(false);
+    }
+  }, []);
+
+  // Handle escape key to collapse
+  const handleKeyDown = useCallback((event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      setIsExpanded(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [handleClickOutside, handleKeyDown]);
+
   const toggleLanguage = useCallback(() => {
     setLanguage(language === 'en' ? 'vi' : 'en');
   }, [language, setLanguage]);
-
+  
   const toggleTheme = useCallback(() => {
     setTheme(theme === 'light' ? 'dark' : 'light');
   }, [theme, setTheme]);
-
+  
   const mainMenuItems = [
     {
       icon: Home,
@@ -142,7 +168,7 @@ const MobileMenuFooter: React.FC<MobileMenuFooterProps> = ({ className }) => {
       href: isAuthenticated ? '/me' : '/login',
       color: 'text-white',
       bgColor: 'bg-gradient-to-r from-indigo-400 to-purple-400',
-      hoverBg: 'hover:from-indigo-500 hover:to-purple-500'
+      hoverBg: 'hover:from-indigo-500 hover:to-pink-500'
     }
   ];
 
@@ -175,6 +201,7 @@ const MobileMenuFooter: React.FC<MobileMenuFooterProps> = ({ className }) => {
     <AnimatePresence>
       {isVisible && (
         <motion.div
+          ref={footerRef}
           initial={{ y: 100, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 100, opacity: 0 }}

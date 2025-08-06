@@ -33,7 +33,7 @@ const authApi = {
 // Custom hooks
 export const useLogin = () => {
   const queryClient = useQueryClient();
-  const { setUser, setAccessToken, setLoading } = useAuthStore();
+  const { login, setLoading } = useAuthStore();
   
   return useMutation({
     mutationFn: authApi.login,
@@ -41,8 +41,8 @@ export const useLogin = () => {
       setLoading(true);
     },
     onSuccess: (data) => {
-      setUser(data.data.user);
-      setAccessToken(data.data.accessToken);
+      // Use the new login method that sets all auth state at once
+      login(data.data.user, data.data.accessToken);
       queryClient.invalidateQueries({ queryKey: ["me"] });
     },
     onError: (error) => {

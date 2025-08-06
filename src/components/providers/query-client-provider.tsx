@@ -1,7 +1,7 @@
 import type React from "react";
 
 import { QueryClientProvider as TanstackQueryClientProvider } from "@tanstack/react-query";
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
+// import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { queryClient } from "@/lib/api";
 
 export function QueryClientProvider({
@@ -12,7 +12,8 @@ export function QueryClientProvider({
   return (
     <TanstackQueryClientProvider client={queryClient}>
       {children}
-      <ReactQueryDevtools initialIsOpen={false} />
+      {/* <ReactQueryDevtools initialIsOpen={false}
+       /> */}
     </TanstackQueryClientProvider>
   );
 }
